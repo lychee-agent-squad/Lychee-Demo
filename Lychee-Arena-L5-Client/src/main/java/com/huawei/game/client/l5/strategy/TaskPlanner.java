@@ -1,0 +1,80 @@
+package com.huawei.game.client.l5.strategy;
+
+import com.alibaba.fastjson.JSONObject;
+import com.huawei.game.client.l5.config.L5StrategyConfig;
+import com.huawei.game.client.l5.model.ActionCommand;
+import com.huawei.game.client.l5.model.GameSnapshot;
+import com.huawei.game.client.l5.model.PlayerState;
+
+import java.util.Comparator;
+import java.util.Objects;
+import java.util.Optional;
+
+class TaskPlanner {
+    ActionCommand planAtCurrentNode(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                                    WindowObjectiveMemory windowMemory) {
+        if (config.terminalNodeId.equals(self.getCurrentNodeId())) {
+            return null;
+        }
+        Optional<JSONObject> task = snapshot.getTasks()
+                .stream()
+                .filter(item -> Objects.equals(self.getCurrentNodeId(), item.getString("nodeId")))
+                .filter(item -> !item.containsKey("active") || item.getBooleanValue("active"))
+                .filter(item -> !item.getBooleanValue("completed"))
+                .filter(item -> !item.getBooleanValue("failed"))
+                .filter(item -> item.getIntValue("ownerPlayerId") == 0
+                        || item.getIntValue("ownerPlayerId") == self.getPlayerId())
+                .filter(item -> item.getDoubleValue("requiredFreshness") <= 0.0D
+                        || self.getFreshness() >= item.getDoubleValue("requiredFreshness"))
+                .filter(item -> windowMemory == null || !windowMemory.shouldAvoidTask(item.getString("taskId")))
+                .max(Comparator.comparingInt(item -> item.getIntValue("score")));
+        return task.map(item -> ActionCommand.claimTask(item.getString("taskId"))).orElse(null);
+    }
+
+    String bestDetourTarget(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                            WindowObjectiveMemory windowMemory) {
+        if (snapshot.getRound() >= config.rushMinRound || self.isVerified()) {
+            return null;
+        }
+        String mainTarget = config.gateNodeId;
+        int direct = snapshot.hopDistance(self.getCurrentNodeId(), mainTarget);
+        String bestNode = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (JSONObject task : snapshot.getTasks()) {
+            if (!taskIsOpenForSelf(task, self)) {
+                continue;
+            }
+            if (windowMemory != null && windowMemory.shouldAvoidTask(task.getString("taskId"))) {
+                continue;
+            }
+            String nodeId = task.getString("nodeId");
+            if (nodeId == null || nodeId.equals(self.getCurrentNodeId())) {
+                continue;
+            }
+            int toTask = snapshot.hopDistance(self.getCurrentNodeId(), nodeId);
+            int taskToGate = snapshot.hopDistance(nodeId, mainTarget);
+            if (toTask == Integer.MAX_VALUE || taskToGate == Integer.MAX_VALUE || direct == Integer.MAX_VALUE) {
+                continue;
+            }
+            int detour = toTask + taskToGate - direct;
+            if (detour > config.maxTaskDetourHops) {
+                continue;
+            }
+            int score = task.getIntValue("score") * 10 - detour * 8;
+            if (score > bestScore) {
+                bestScore = score;
+                bestNode = nodeId;
+            }
+        }
+        return bestNode;
+    }
+
+    private boolean taskIsOpenForSelf(JSONObject task, PlayerState self) {
+        return task != null
+                && (!task.containsKey("active") || task.getBooleanValue("active"))
+                && !task.getBooleanValue("completed")
+                && !task.getBooleanValue("failed")
+                && (task.getIntValue("ownerPlayerId") == 0
+                || task.getIntValue("ownerPlayerId") == self.getPlayerId());
+    }
+}

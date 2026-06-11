@@ -1,0 +1,37 @@
+package com.huawei.game.client.l4;
+
+import com.alibaba.fastjson.JSONObject;
+import com.huawei.game.client.l4.protocol.ArenaFrame;
+import com.huawei.game.client.l4.protocol.ArenaProtocol;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class ArenaProtocolTest {
+    @Test
+    void framesActionMessageWithFiveDigitLengthPrefix() {
+        JSONObject payload = new JSONObject();
+        payload.put("playerId", 2002);
+        payload.put("round", 9);
+
+        String frame = ArenaProtocol.frame("action", payload);
+
+        assertThat(frame.substring(0, 5)).isEqualTo(String.format("%05d", frame.substring(5).length()));
+        JSONObject outer = JSONObject.parseObject(frame.substring(5));
+        assertThat(outer.getString("msg_name")).isEqualTo("action");
+        assertThat(outer.getJSONObject("msg_data").getIntValue("playerId")).isEqualTo(2002);
+    }
+
+    @Test
+    void preservesBufferedPartialFrameUntilComplete() {
+        ArenaProtocol decoder = new ArenaProtocol();
+        String frame = ArenaProtocol.frame("inquire", new JSONObject());
+
+        assertThat(decoder.receive(frame.substring(0, 8))).isEmpty();
+        List<ArenaFrame> frames = decoder.receive(frame.substring(8));
+
+        assertThat(frames).extracting(ArenaFrame::getName).containsExactly("inquire");
+    }
+}
