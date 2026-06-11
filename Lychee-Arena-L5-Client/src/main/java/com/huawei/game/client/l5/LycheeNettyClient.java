@@ -23,6 +23,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 public class LycheeNettyClient {
     private static final Logger LOGGER = LoggerFactory.getLogger(LycheeNettyClient.class);
@@ -50,12 +51,58 @@ public class LycheeNettyClient {
                             channel.pipeline().addLast(new ClientHandler(options, strategy));
                         }
                     });
-            LOGGER.info("Connecting L5 client {} to {}:{}", options.getPlayerId(), options.getHost(), options.getPort());
-            ChannelFuture future = bootstrap.connect(options.getHost(), options.getPort()).sync();
-            future.channel().closeFuture().sync();
+
+            int attempt = 1;
+            while (true) {
+                try {
+                    LOGGER.info("Connecting L5 client {} to {}:{} (attempt {}/{})",
+                            options.getPlayerId(), options.getHost(), options.getPort(),
+                            attempt, retryLimitLabel());
+                    ChannelFuture future = bootstrap.connect(options.getHost(), options.getPort()).sync();
+                    future.channel().closeFuture().sync();
+                    return;
+                } catch (InterruptedException e) {
+                    throw e;
+                } catch (Exception e) {
+                    if (!shouldRetryAfter(attempt)) {
+                        LOGGER.error("L5 client could not connect to {}:{} after {} attempt(s). Start the arena server or check --host/--port.",
+                                options.getHost(), options.getPort(), attempt);
+                        return;
+                    }
+                    LOGGER.warn("L5 client connect attempt {}/{} failed: {}. Retrying in {} ms.",
+                            attempt, retryLimitLabel(), rootMessage(e), options.getConnectRetryDelayMillis());
+                    sleepBeforeRetry();
+                    attempt++;
+                }
+            }
         } finally {
-            group.shutdownGracefully().sync();
+            group.shutdownGracefully(0, 5, TimeUnit.SECONDS).sync();
         }
+    }
+
+    private boolean shouldRetryAfter(int failedAttempts) {
+        int maxAttempts = options.getConnectRetryAttempts();
+        return maxAttempts <= 0 || failedAttempts < maxAttempts;
+    }
+
+    private String retryLimitLabel() {
+        int maxAttempts = options.getConnectRetryAttempts();
+        return maxAttempts <= 0 ? "unlimited" : String.valueOf(maxAttempts);
+    }
+
+    private void sleepBeforeRetry() throws InterruptedException {
+        long delayMillis = options.getConnectRetryDelayMillis();
+        if (delayMillis > 0) {
+            Thread.sleep(delayMillis);
+        }
+    }
+
+    private String rootMessage(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null) {
+            current = current.getCause();
+        }
+        return current.getMessage() == null ? current.getClass().getSimpleName() : current.getMessage();
     }
 
     private static class ClientHandler extends SimpleChannelInboundHandler<String> {

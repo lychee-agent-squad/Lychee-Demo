@@ -16,4 +16,6 @@ mvn package
 java -jar target\lychee-arena-l4-client-1.0.0-SNAPSHOT.jar --host=127.0.0.1 --port=30000 --playerId=2002 --name=blue-l4
 ```
 
+如果客户端先于服务端启动，会默认按 2 秒间隔重试 30 次。可通过 `--connectRetryAttempts=60 --connectRetryDelayMillis=1000` 调整；`--connectRetryAttempts=0` 表示持续重试。
+
 L4 在稳定完赛骨架上加入资源优先级、任务抢占、冰鉴保鲜、马匹加速和后期 `BREAK_ORDER` 绑定验核策略。

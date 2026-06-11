@@ -6,6 +6,8 @@ public class ClientOptions {
     private int playerId = 1002;
     private String playerName = "green-l5";
     private String version = "L5";
+    private int connectRetryAttempts = 30;
+    private long connectRetryDelayMillis = 2000L;
 
     public static ClientOptions parse(String[] args) {
         ClientOptions options = new ClientOptions();
@@ -39,6 +41,10 @@ public class ClientOptions {
             playerName = value;
         } else if ("version".equals(key)) {
             version = value;
+        } else if ("connectRetryAttempts".equals(key) || "connectRetries".equals(key)) {
+            connectRetryAttempts = Integer.parseInt(value);
+        } else if ("connectRetryDelayMillis".equals(key) || "retryDelayMillis".equals(key)) {
+            connectRetryDelayMillis = Long.parseLong(value);
         }
     }
 
@@ -60,5 +66,13 @@ public class ClientOptions {
 
     public String getVersion() {
         return version;
+    }
+
+    public int getConnectRetryAttempts() {
+        return connectRetryAttempts;
+    }
+
+    public long getConnectRetryDelayMillis() {
+        return connectRetryDelayMillis;
     }
 }

@@ -16,4 +16,6 @@ mvn package
 java -jar target\lychee-arena-l3-client-1.0.0-SNAPSHOT.jar --host=127.0.0.1 --port=30000 --playerId=1001 --name=red-l3
 ```
 
+如果客户端先于服务端启动，会默认按 2 秒间隔重试 30 次。可通过 `--connectRetryAttempts=60 --connectRetryDelayMillis=1000` 调整；`--connectRetryAttempts=0` 表示持续重试。
+
 L3 策略以稳定完赛为目标：自动注册、准备、寻路到 `S14` 验核，再前往 `S15` 交付；移动中持续提交 `MOVE`，处理中提交 `WAIT` 推进处理。

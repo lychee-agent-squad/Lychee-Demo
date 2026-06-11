@@ -27,7 +27,7 @@ Maven + Java 8 + Netty + Fastjson + JUnit 5
 运行方式：
 
 ```powershell
-java -jar target\Lychee-Arena-L5-Client-1.0.0-SNAPSHOT.jar --host=127.0.0.1 --port=30000 --playerId=2002 --name=green-l5
+java -jar target\Lychee-Arena-L5-Client-1.0.0-SNAPSHOT.jar --host=127.0.0.1 --port=30000 --playerId=1002 --name=green-l5
 ```
 
 配置文件：
