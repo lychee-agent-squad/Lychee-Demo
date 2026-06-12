@@ -16,7 +16,7 @@ import java.util.Set;
 
 public class GameSnapshot {
     private final int selfPlayerId;
-    private String matchId = "match_001";
+    private String matchId = "";
     private int round = 1;
     private PlayerState self;
     private final Map<String, List<String>> graph = new LinkedHashMap<>();
