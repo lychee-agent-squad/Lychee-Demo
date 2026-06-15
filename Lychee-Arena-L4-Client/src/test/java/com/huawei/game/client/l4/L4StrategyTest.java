@@ -30,6 +30,37 @@ class L4StrategyTest {
     }
 
     @Test
+    void skipsResourceAtCurrentNodeWhenOpponentIsAlreadyProcessingThere() {
+        GameSnapshot snapshot = snapshotWithBusyOpponentAtSameNode("S03");
+        JSONObject node = new JSONObject();
+        node.put("nodeId", "S03");
+        JSONObject stock = new JSONObject();
+        stock.put("PASS_TOKEN", 1);
+        node.put("resourceStock", stock);
+        snapshot.getNodes().put("S03", node);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isNotEqualTo("CLAIM_RESOURCE");
+    }
+
+    @Test
+    void claimsResourceAtCurrentNodeWhenOpponentIsStandingThereToForceContest() {
+        GameSnapshot snapshot = snapshotWithOpponentAtSameNode("S03");
+        JSONObject node = new JSONObject();
+        node.put("nodeId", "S03");
+        JSONObject stock = new JSONObject();
+        stock.put("PASS_TOKEN", 1);
+        node.put("resourceStock", stock);
+        snapshot.getNodes().put("S03", node);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getResourceType()).isEqualTo("PASS_TOKEN");
+    }
+
+    @Test
     void usesHorseResourceBeforeRouteMovement() {
         GameSnapshot snapshot = snapshotAt("S01", false, false, null);
         snapshot.getSelf().getResources().put("FAST_HORSE", 1);
@@ -56,6 +87,40 @@ class L4StrategyTest {
 
         assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
         assertThat(action.getTaskId()).isEqualTo("TASK_10");
+    }
+
+    @Test
+    void skipsTaskAtCurrentNodeWhenOpponentIsAlreadyProcessingThere() {
+        GameSnapshot snapshot = snapshotWithBusyOpponentAtSameNode("S07");
+        JSONObject task = new JSONObject();
+        task.put("taskId", "TASK_BUSY_NODE");
+        task.put("nodeId", "S07");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 20);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isNotEqualTo("CLAIM_TASK");
+    }
+
+    @Test
+    void skipsTaskAtCurrentNodeWhenOpponentIsAlreadyStandingThere() {
+        GameSnapshot snapshot = snapshotWithOpponentAtSameNode("S07");
+        JSONObject task = new JSONObject();
+        task.put("taskId", "TASK_CONTEST_PRONE_NODE");
+        task.put("nodeId", "S07");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 20);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isNotEqualTo("CLAIM_TASK");
     }
 
     @Test
@@ -695,6 +760,26 @@ class L4StrategyTest {
             self.put("goodFruit", 6);
         }, new JSONArray(), opponentNodeId));
         snapshot.setRound(round);
+        return snapshot;
+    }
+
+    private GameSnapshot snapshotWithBusyOpponentAtSameNode(String nodeId) {
+        GameSnapshot snapshot = new GameSnapshot(2002);
+        snapshot.updateStart(startWithEdges("S01", "S03", "S07", "S10", "S14", "S15"));
+        JSONObject inquire = inquireAt(nodeId, false, false, null, self -> {
+        }, new JSONArray(), nodeId);
+        JSONObject opponent = inquire.getJSONArray("players").getJSONObject(1);
+        opponent.put("state", "PROCESSING");
+        opponent.put("currentProcess", new JSONObject());
+        snapshot.updateInquire(inquire);
+        return snapshot;
+    }
+
+    private GameSnapshot snapshotWithOpponentAtSameNode(String nodeId) {
+        GameSnapshot snapshot = new GameSnapshot(2002);
+        snapshot.updateStart(startWithEdges("S01", "S03", "S07", "S10", "S14", "S15"));
+        snapshot.updateInquire(inquireAt(nodeId, false, false, null, self -> {
+        }, new JSONArray(), nodeId));
         return snapshot;
     }
 

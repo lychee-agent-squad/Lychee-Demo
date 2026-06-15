@@ -16,6 +16,9 @@ class TaskPlanner {
         if (config.terminalNodeId.equals(self.getCurrentNodeId())) {
             return null;
         }
+        if (opponentIsAtSameNode(snapshot, self)) {
+            return null;
+        }
         Optional<JSONObject> task = snapshot.getTasks()
                 .stream()
                 .filter(item -> Objects.equals(self.getCurrentNodeId(), item.getString("nodeId")))
@@ -110,5 +113,12 @@ class TaskPlanner {
     private boolean isWindowTriggerTask(JSONObject task) {
         String processType = task == null ? null : task.getString("processType");
         return processType != null && processType.startsWith("WIN_");
+    }
+
+    private boolean opponentIsAtSameNode(GameSnapshot snapshot, PlayerState self) {
+        PlayerState opponent = snapshot.getOpponent();
+        return opponent != null
+                && self.getCurrentNodeId() != null
+                && self.getCurrentNodeId().equals(opponent.getCurrentNodeId());
     }
 }

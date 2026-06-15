@@ -2,6 +2,7 @@ package com.huawei.game.client.l5;
 
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import com.huawei.game.client.l5.config.L5StrategyConfig;
 import com.huawei.game.client.l5.model.ActionCommand;
 import com.huawei.game.client.l5.model.GameSnapshot;
 import com.huawei.game.client.l5.strategy.L5Strategy;
@@ -797,6 +798,29 @@ class L5StrategyTest {
     }
 
     @Test
+    void l5HardClosesAtGateAfterRound470EvenWhenLowValueTaskIsOpen() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
+                edge("S14", "S15", 10, "ROAD"),
+                edge("S14", "S07", 18, "ROAD")),
+                "S14", false, false, null, self -> self.put("taskScore", 20));
+        snapshot.setRound(470);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "LATE_LOW_VALUE_TASK");
+        task.put("nodeId", "S07");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 20);
+        task.put("expireRound", 600);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("VERIFY_GATE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S14");
+    }
+
+    @Test
     void l5KeepsChasingReachableTaskBeforeTaskScoreMilestone() {
         GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
                 edge("S04", "S05", 20, "ROAD"),
@@ -971,6 +995,31 @@ class L5StrategyTest {
 
         assertThat(action.getAction()).isEqualTo("MOVE");
         assertThat(action.getTargetNodeId()).isEqualTo("S03");
+    }
+
+    @Test
+    void l5RouteWeightsMatchV487ServerBalance() {
+        L5StrategyConfig config = L5StrategyConfig.defaults();
+
+        assertThat(config.routeTypeCostPercent)
+                .containsEntry("ROAD", 135)
+                .containsEntry("BRANCH", 160)
+                .containsEntry("WATER", 120)
+                .containsEntry("MOUNTAIN", 187);
+    }
+
+    @Test
+    void l5PrefersStableRoadOverMarginalMountainShortcutAfterV487Balance() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
+                edge("S01", "S02", 20, "ROAD"),
+                edge("S02", "S14", 20, "ROAD"),
+                edge("S01", "S14", 30, "MOUNTAIN")),
+                "S01", false, false, null);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S02");
     }
 
     @Test

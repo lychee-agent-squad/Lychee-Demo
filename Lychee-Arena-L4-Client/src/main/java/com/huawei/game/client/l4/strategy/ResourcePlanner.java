@@ -69,6 +69,9 @@ class ResourcePlanner {
         if (config.terminalNodeId.equals(self.getCurrentNodeId())) {
             return null;
         }
+        if (opponentIsProcessingSameNode(snapshot, self)) {
+            return null;
+        }
         if (windowMemory != null
                 && windowMemory.hasResourceDrawAtNode(self.getCurrentNodeId())
                 && hasUrgentReachableTask(snapshot, self)) {
@@ -124,5 +127,13 @@ class ResourcePlanner {
             }
         }
         return false;
+    }
+
+    private boolean opponentIsProcessingSameNode(GameSnapshot snapshot, PlayerState self) {
+        PlayerState opponent = snapshot.getOpponent();
+        return opponent != null
+                && self.getCurrentNodeId() != null
+                && self.getCurrentNodeId().equals(opponent.getCurrentNodeId())
+                && opponent.isBusy();
     }
 }

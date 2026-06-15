@@ -3,7 +3,7 @@
   "terminalNodeId": "S15",
   "rushMinRound": 390,
   "deliveryClosureRound": 105,
-  "hardDeliveryClosureRound": 520,
+  "hardDeliveryClosureRound": 470,
   "minTaskScoreBeforeDeliveryClosure": 60,
   "iceBoxFreshnessThreshold": 82.0,
   "rushProtectFreshnessThreshold": 76.0,
@@ -17,10 +17,10 @@
   "obstacleRoutePenalty": 60,
   "enemyGuardRoutePenalty": 45,
   "routeTypeCostPercent": {
-    "ROAD": 140,
+    "ROAD": 135,
     "BRANCH": 160,
     "WATER": 120,
-    "MOUNTAIN": 180
+    "MOUNTAIN": 187
   },
   "resourceValue": {
     "FAST_HORSE": 95,
