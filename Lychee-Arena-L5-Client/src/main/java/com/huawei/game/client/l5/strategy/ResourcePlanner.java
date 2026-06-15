@@ -86,6 +86,9 @@ class ResourcePlanner {
             if (stock.getIntValue(resourceType) <= 0) {
                 continue;
             }
+            if (shouldSkipLowValueResourceForTaskScore(snapshot, self, config, resourceType)) {
+                continue;
+            }
             if (shouldPreserveHorseForWindowTask(snapshot, self, resourceType)) {
                 continue;
             }
@@ -101,6 +104,16 @@ class ResourcePlanner {
             return ActionCommand.claimResource(self.getCurrentNodeId(), resourceType);
         }
         return null;
+    }
+
+    private boolean shouldSkipLowValueResourceForTaskScore(GameSnapshot snapshot, PlayerState self,
+                                                           L5StrategyConfig config, String resourceType) {
+        if (!"INTEL".equals(resourceType) && !"BOAT_RIGHT".equals(resourceType)) {
+            return false;
+        }
+        return self.getTaskScore() < config.minTaskScoreBeforeDeliveryClosure
+                && snapshot.getRound() < config.hardDeliveryClosureRound
+                && hasUrgentReachableTask(snapshot, self);
     }
 
     private boolean hasUrgentReachableTask(GameSnapshot snapshot, PlayerState self) {

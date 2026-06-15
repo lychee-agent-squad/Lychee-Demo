@@ -771,7 +771,7 @@ class L5StrategyTest {
     }
 
     @Test
-    void l5StartsDeliveryClosureBeforeRushPhaseInsteadOfChasingTask() {
+    void l5StartsDeliveryClosureBeforeRushPhaseAfterTaskScoreMilestone() {
         GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
                 edge("S04", "S05", 20, "ROAD"),
                 edge("S05", "S14", 30, "ROAD"),
@@ -779,7 +779,7 @@ class L5StrategyTest {
                 edge("S07", "S08", 12, "ROAD"),
                 edge("S08", "S14", 55, "ROAD"),
                 edge("S14", "S15", 10, "ROAD")),
-                "S04", false, false, null);
+                "S04", false, false, null, self -> self.put("taskScore", 60));
         snapshot.setRound(320);
         JSONObject task = new JSONObject();
         task.put("taskId", "LATE_ATTRACTIVE_TASK");
@@ -794,6 +794,63 @@ class L5StrategyTest {
 
         assertThat(action.getAction()).isEqualTo("MOVE");
         assertThat(action.getTargetNodeId()).isEqualTo("S05");
+    }
+
+    @Test
+    void l5KeepsChasingReachableTaskBeforeTaskScoreMilestone() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
+                edge("S04", "S05", 20, "ROAD"),
+                edge("S05", "S14", 30, "ROAD"),
+                edge("S04", "S07", 12, "ROAD"),
+                edge("S07", "S08", 12, "ROAD"),
+                edge("S08", "S14", 55, "ROAD"),
+                edge("S14", "S15", 10, "ROAD")),
+                "S04", false, false, null, self -> self.put("taskScore", 20));
+        snapshot.setRound(320);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "LATE_ATTRACTIVE_TASK");
+        task.put("nodeId", "S07");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 30);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isIn("MOVE", "SET_GUARD");
+        if ("MOVE".equals(action.getAction())) {
+            assertThat(action.getTargetNodeId()).isEqualTo("S07");
+        }
+    }
+
+    @Test
+    void l5SkipsLowValueIntelWhenUrgentTaskNeedsMilestoneScore() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S03", "S07", "S14"),
+                "S03", false, false, null, self -> self.put("taskScore", 20));
+        snapshot.setRound(90);
+        JSONObject node = new JSONObject();
+        node.put("nodeId", "S03");
+        JSONObject stock = new JSONObject();
+        stock.put("INTEL", 1);
+        node.put("resourceStock", stock);
+        snapshot.getNodes().put("S03", node);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "TASK_URGENT_S07");
+        task.put("nodeId", "S07");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("expireRound", 181);
+        task.put("score", 20);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isIn("MOVE", "SET_GUARD");
+        if ("MOVE".equals(action.getAction())) {
+            assertThat(action.getTargetNodeId()).isEqualTo("S07");
+        }
     }
 
     @Test
@@ -820,7 +877,7 @@ class L5StrategyTest {
                 edge("S07", "S09", 46, "ROAD"),
                 edge("S09", "S10", 40, "ROAD"),
                 edge("S10", "S14", 60, "ROAD")),
-                "S07", false, false, null);
+                "S07", false, false, null, self -> self.put("taskScore", 60));
         snapshot.setRound(205);
         JSONObject node = new JSONObject();
         node.put("nodeId", "S07");
@@ -883,7 +940,7 @@ class L5StrategyTest {
                 edge("S02", "S14", 20, "ROAD"),
                 edge("S01", "S07", 18, "ROAD"),
                 edge("S07", "S14", 45, "ROAD")),
-                "S01", false, false, null);
+                "S01", false, false, null, self -> self.put("taskScore", 60));
         snapshot.setRound(410);
         JSONObject task = new JSONObject();
         task.put("taskId", "LATE_NORMAL_TASK");

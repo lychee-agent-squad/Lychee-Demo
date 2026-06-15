@@ -11,6 +11,8 @@ public class L5StrategyConfig {
     public String terminalNodeId = "S15";
     public int rushMinRound = 390;
     public int deliveryClosureRound = 105;
+    public int hardDeliveryClosureRound = 520;
+    public int minTaskScoreBeforeDeliveryClosure = 60;
     public double iceBoxFreshnessThreshold = 82.0D;
     public double rushProtectFreshnessThreshold = 76.0D;
     public double rushSpeedFreshnessFloor = 78.0D;

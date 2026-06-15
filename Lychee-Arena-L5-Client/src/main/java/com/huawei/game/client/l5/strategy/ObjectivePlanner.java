@@ -17,10 +17,12 @@ class ObjectivePlanner {
 
     String chooseTarget(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
                         WindowObjectiveMemory windowMemory) {
-        if (self.isVerified()) {
+        if (self.isVerified()
+                && (self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure
+                || snapshot.getRound() >= config.hardDeliveryClosureRound)) {
             return config.terminalNodeId;
         }
-        String fallback = config.gateNodeId;
+        String fallback = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
         int directCost = routeEvaluator.weightedCost(snapshot, self.getCurrentNodeId(), fallback, true, true, config);
         if (directCost >= UNREACHABLE) {
             directCost = routeEvaluator.weightedCost(snapshot, self.getCurrentNodeId(), fallback, false, false, config);
