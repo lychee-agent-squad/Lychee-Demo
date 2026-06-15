@@ -26,15 +26,36 @@ class ProcessPlanner {
         }
         String processKey = self.getCurrentNodeId() + ":" + processType;
         if (submittedProcesses.contains(processKey)) {
-            return null;
+            String windowTaskKey = activeWindowTaskProcessKey(snapshot, self, processType);
+            if (windowTaskKey == null || submittedProcesses.contains(windowTaskKey)) {
+                return null;
+            }
+            submittedProcesses.add(windowTaskKey);
+        } else {
+            submittedProcesses.add(processKey);
         }
         if ("BOARD".equals(processType)) {
-            submittedProcesses.add(processKey);
             return ActionCommand.dock(self.getCurrentNodeId());
         }
         if (config.dockProcessTypes.contains(processType) || config.normalProcessTypes.contains(processType)) {
-            submittedProcesses.add(processKey);
             return ActionCommand.process(self.getCurrentNodeId());
+        }
+        return null;
+    }
+
+    private String activeWindowTaskProcessKey(GameSnapshot snapshot, PlayerState self, String processType) {
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !self.getCurrentNodeId().equals(task.getString("nodeId"))
+                    || !task.getBooleanValue("active")
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")) {
+                continue;
+            }
+            String taskProcessType = task.getString("processType");
+            if (taskProcessType != null && taskProcessType.startsWith("WIN_")) {
+                return "WINDOW_TASK:" + self.getCurrentNodeId() + ":" + processType + ":" + task.getString("taskId");
+            }
         }
         return null;
     }

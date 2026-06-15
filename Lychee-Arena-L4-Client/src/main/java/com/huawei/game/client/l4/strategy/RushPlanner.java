@@ -34,7 +34,6 @@ class RushPlanner {
     }
 
     private boolean isRushAvailable(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
-        return (snapshot.getRound() >= config.rushMinRound || snapshot.isRushPhase())
-                && self.getRushTacticUsedCount() == 0;
+        return snapshot.isRushPhase() && self.getRushTacticUsedCount() == 0;
     }
 }

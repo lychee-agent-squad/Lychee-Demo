@@ -58,6 +58,12 @@ public class ActionCommand {
         return command;
     }
 
+    public static ActionCommand useResource(String resourceType, String targetNodeId) {
+        ActionCommand command = useResource(resourceType);
+        command.targetNodeId = targetNodeId;
+        return command;
+    }
+
     public static ActionCommand claimResource(String targetNodeId, String resourceType) {
         ActionCommand command = new ActionCommand("CLAIM_RESOURCE");
         command.targetNodeId = targetNodeId;

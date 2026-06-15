@@ -34,7 +34,7 @@ class ObjectivePlanner {
 
     private Candidate bestTaskTarget(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
                                      int directCost, String fallback, WindowObjectiveMemory windowMemory) {
-        if (snapshot.getRound() >= config.rushMinRound) {
+        if (snapshot.isRushPhase()) {
             return null;
         }
         Candidate best = null;
@@ -139,7 +139,27 @@ class ObjectivePlanner {
                 && (task.getIntValue("ownerPlayerId") == 0
                 || task.getIntValue("ownerPlayerId") == self.getPlayerId())
                 && (task.getDoubleValue("requiredFreshness") <= 0.0D
-                || self.getFreshness() >= task.getDoubleValue("requiredFreshness"));
+                || self.getFreshness() >= task.getDoubleValue("requiredFreshness"))
+                && isActionableObjectiveTask(task);
+    }
+
+    private boolean isDirectClaimTask(JSONObject task) {
+        String processType = task == null ? null : task.getString("processType");
+        if (processType == null || processType.trim().isEmpty()) {
+            return true;
+        }
+        return !processType.startsWith("WIN_")
+                && !"RUSH_VERIFY_GATE".equals(processType)
+                && !"DELIVER_FRESHNESS_CHECK".equals(processType);
+    }
+
+    private boolean isActionableObjectiveTask(JSONObject task) {
+        return isDirectClaimTask(task) || isWindowTriggerTask(task);
+    }
+
+    private boolean isWindowTriggerTask(JSONObject task) {
+        String processType = task == null ? null : task.getString("processType");
+        return processType != null && processType.startsWith("WIN_");
     }
 
     private Candidate positive(String nodeId, int score) {

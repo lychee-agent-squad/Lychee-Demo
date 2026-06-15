@@ -13,6 +13,16 @@ import java.util.Optional;
 class TaskPlanner {
     ActionCommand planAtCurrentNode(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
                                     WindowObjectiveMemory windowMemory) {
+        return planAtCurrentNode(snapshot, self, config, windowMemory, false);
+    }
+
+    ActionCommand planTimedAtCurrentNode(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                                         WindowObjectiveMemory windowMemory) {
+        return planAtCurrentNode(snapshot, self, config, windowMemory, true);
+    }
+
+    private ActionCommand planAtCurrentNode(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                                            WindowObjectiveMemory windowMemory, boolean timedOnly) {
         if (config.terminalNodeId.equals(self.getCurrentNodeId())) {
             return null;
         }
@@ -26,6 +36,9 @@ class TaskPlanner {
                         || item.getIntValue("ownerPlayerId") == self.getPlayerId())
                 .filter(item -> item.getDoubleValue("requiredFreshness") <= 0.0D
                         || self.getFreshness() >= item.getDoubleValue("requiredFreshness"))
+                .filter(item -> !timedOnly || item.getIntValue("expireRound") > snapshot.getRound())
+                .filter(item -> hasEnoughTime(snapshot, item, 0))
+                .filter(this::isDirectClaimTask)
                 .filter(item -> windowMemory == null || !windowMemory.shouldAvoidTask(item.getString("taskId")))
                 .max(Comparator.comparingInt(item -> item.getIntValue("score")));
         return task.map(item -> ActionCommand.claimTask(item.getString("taskId"))).orElse(null);
@@ -33,7 +46,7 @@ class TaskPlanner {
 
     String bestDetourTarget(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
                             WindowObjectiveMemory windowMemory) {
-        if (snapshot.getRound() >= config.rushMinRound || self.isVerified()) {
+        if (snapshot.isRushPhase() || self.isVerified()) {
             return null;
         }
         String mainTarget = config.gateNodeId;
@@ -41,7 +54,7 @@ class TaskPlanner {
         String bestNode = null;
         int bestScore = Integer.MIN_VALUE;
         for (JSONObject task : snapshot.getTasks()) {
-            if (!taskIsOpenForSelf(task, self)) {
+            if (!taskIsOpenForObjective(task, self)) {
                 continue;
             }
             if (windowMemory != null && windowMemory.shouldAvoidTask(task.getString("taskId"))) {
@@ -54,6 +67,9 @@ class TaskPlanner {
             int toTask = snapshot.hopDistance(self.getCurrentNodeId(), nodeId);
             int taskToGate = snapshot.hopDistance(nodeId, mainTarget);
             if (toTask == Integer.MAX_VALUE || taskToGate == Integer.MAX_VALUE || direct == Integer.MAX_VALUE) {
+                continue;
+            }
+            if (!hasEnoughTime(snapshot, task, toTask)) {
                 continue;
             }
             int detour = toTask + taskToGate - direct;
@@ -69,12 +85,41 @@ class TaskPlanner {
         return bestNode;
     }
 
-    private boolean taskIsOpenForSelf(JSONObject task, PlayerState self) {
+    private boolean taskIsOpenForObjective(JSONObject task, PlayerState self) {
         return task != null
                 && (!task.containsKey("active") || task.getBooleanValue("active"))
                 && !task.getBooleanValue("completed")
                 && !task.getBooleanValue("failed")
                 && (task.getIntValue("ownerPlayerId") == 0
-                || task.getIntValue("ownerPlayerId") == self.getPlayerId());
+                || task.getIntValue("ownerPlayerId") == self.getPlayerId())
+                && isActionableObjectiveTask(task);
+    }
+
+    private boolean hasEnoughTime(GameSnapshot snapshot, JSONObject task, int travelHops) {
+        int expireRound = task.getIntValue("expireRound");
+        if (expireRound <= 0) {
+            return true;
+        }
+        int estimatedActionRound = snapshot.getRound() + Math.max(0, travelHops) + 1;
+        return estimatedActionRound < expireRound;
+    }
+
+    private boolean isDirectClaimTask(JSONObject task) {
+        String processType = task == null ? null : task.getString("processType");
+        if (processType == null || processType.trim().isEmpty()) {
+            return true;
+        }
+        return !processType.startsWith("WIN_")
+                && !"RUSH_VERIFY_GATE".equals(processType)
+                && !"DELIVER_FRESHNESS_CHECK".equals(processType);
+    }
+
+    private boolean isActionableObjectiveTask(JSONObject task) {
+        return isDirectClaimTask(task) || isWindowTriggerTask(task);
+    }
+
+    private boolean isWindowTriggerTask(JSONObject task) {
+        String processType = task == null ? null : task.getString("processType");
+        return processType != null && processType.startsWith("WIN_");
     }
 }

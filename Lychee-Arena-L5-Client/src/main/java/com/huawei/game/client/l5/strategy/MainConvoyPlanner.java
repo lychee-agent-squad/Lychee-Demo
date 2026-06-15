@@ -34,7 +34,7 @@ class MainConvoyPlanner {
             return ActionCommand.waitAction();
         }
         if (hasText(self.getNextNodeId())) {
-            return ActionCommand.move(self.getNextNodeId());
+            return continueMovingAction(snapshot, self, config);
         }
         if (config.gateNodeId.equals(self.getCurrentNodeId()) && !self.isVerified()) {
             return gateVerifyAction(snapshot, self, config);
@@ -43,19 +43,29 @@ class MainConvoyPlanner {
             return ActionCommand.deliver();
         }
 
+        ActionCommand timedTask = taskPlanner.planTimedAtCurrentNode(snapshot, self, config, windowMemory);
+        if (timedTask != null) {
+            return timedTask;
+        }
+
+        ActionCommand lateGameClosure = lateGameClosureAction(snapshot, self, config);
+        if (lateGameClosure != null) {
+            return lateGameClosure;
+        }
+
         ActionCommand deliveryClosure = deliveryClosureAction(snapshot, self, config);
         if (deliveryClosure != null) {
             return deliveryClosure;
         }
 
-        ActionCommand resource = resourcePlanner.plan(snapshot, self, config, windowMemory);
-        if (resource != null) {
-            return resource;
-        }
-
         ActionCommand task = taskPlanner.planAtCurrentNode(snapshot, self, config, windowMemory);
         if (task != null) {
             return task;
+        }
+
+        ActionCommand resource = resourcePlanner.plan(snapshot, self, config, windowMemory);
+        if (resource != null) {
+            return resource;
         }
 
         ActionCommand process = processPlanner.plan(snapshot, self, config);
@@ -71,7 +81,9 @@ class MainConvoyPlanner {
         String target = routePlanner.chooseTarget(snapshot, self, config, windowMemory);
         String nextHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), target, config);
 
-        ActionCommand guard = guardPlanner.plan(snapshot, self, config, nextHop);
+        ActionCommand guard = snapshot.isRushPhase() && !snapshot.hasActiveEnemyGuard(nextHop)
+                ? null
+                : guardPlanner.plan(snapshot, self, config, nextHop);
         if (guard != null) {
             return guard;
         }
@@ -83,6 +95,41 @@ class MainConvoyPlanner {
             return ActionCommand.move(nextHop);
         }
         return ActionCommand.waitAction();
+    }
+
+    private ActionCommand continueMovingAction(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
+        String nextNodeId = self.getNextNodeId();
+        if (snapshot.hasActiveEnemyGuard(nextNodeId)) {
+            ActionCommand guard = guardPlanner.plan(snapshot, self, config, nextNodeId);
+            if (guard != null) {
+                return guard;
+            }
+        }
+        if (snapshot.isObstacle(nextNodeId)) {
+            return ActionCommand.clear(nextNodeId);
+        }
+        return ActionCommand.move(nextNodeId);
+    }
+
+    private ActionCommand lateGameClosureAction(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
+        if (!snapshot.isRushPhase() && snapshot.getRound() < config.deliveryClosureRound) {
+            return null;
+        }
+        String target = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
+        String nextHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), target, config);
+        if (nextHop == null) {
+            return null;
+        }
+        ActionCommand guard = snapshot.isRushPhase() && !snapshot.hasActiveEnemyGuard(nextHop)
+                ? null
+                : guardPlanner.plan(snapshot, self, config, nextHop);
+        if (guard != null) {
+            return guard;
+        }
+        if (snapshot.isObstacle(nextHop)) {
+            return ActionCommand.clear(nextHop);
+        }
+        return ActionCommand.move(nextHop);
     }
 
     private ActionCommand deliveryClosureAction(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {

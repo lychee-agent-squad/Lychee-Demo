@@ -10,14 +10,15 @@ public class L5StrategyConfig {
     public String gateNodeId = "S14";
     public String terminalNodeId = "S15";
     public int rushMinRound = 390;
+    public int deliveryClosureRound = 105;
     public double iceBoxFreshnessThreshold = 82.0D;
     public double rushProtectFreshnessThreshold = 76.0D;
     public double rushSpeedFreshnessFloor = 78.0D;
     public int guardExtraGoodFruit = 2;
     public int maxTaskDetourHops = 2;
-    public int maxObjectiveDetourCost = 30;
-    public int objectiveDetourPenalty = 4;
-    public int taskScoreWeight = 12;
+    public int maxObjectiveDetourCost = 140;
+    public int objectiveDetourPenalty = 2;
+    public int taskScoreWeight = 28;
     public int taskExpireSafetyRounds = 5;
     public int obstacleRoutePenalty = 60;
     public int enemyGuardRoutePenalty = 45;
@@ -62,10 +63,10 @@ public class L5StrategyConfig {
 
     private static Map<String, Integer> defaultRouteTypeCostPercent() {
         Map<String, Integer> costs = new LinkedHashMap<>();
-        costs.put("ROAD", 100);
-        costs.put("BRANCH", 105);
-        costs.put("WATER", 115);
-        costs.put("MOUNTAIN", 120);
+        costs.put("ROAD", 140);
+        costs.put("BRANCH", 160);
+        costs.put("WATER", 120);
+        costs.put("MOUNTAIN", 180);
         return costs;
     }
 

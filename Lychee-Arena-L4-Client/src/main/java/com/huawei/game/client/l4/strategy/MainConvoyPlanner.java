@@ -32,7 +32,7 @@ class MainConvoyPlanner {
             return ActionCommand.waitAction();
         }
         if (hasText(self.getNextNodeId())) {
-            return ActionCommand.move(self.getNextNodeId());
+            return continueMovingAction(snapshot, self, config);
         }
         if (config.gateNodeId.equals(self.getCurrentNodeId()) && !self.isVerified()) {
             return gateVerifyAction(snapshot, self, config);
@@ -41,14 +41,14 @@ class MainConvoyPlanner {
             return ActionCommand.deliver();
         }
 
-        ActionCommand resource = resourcePlanner.plan(snapshot, self, config, windowMemory);
-        if (resource != null) {
-            return resource;
-        }
-
         ActionCommand task = taskPlanner.planAtCurrentNode(snapshot, self, config, windowMemory);
         if (task != null) {
             return task;
+        }
+
+        ActionCommand resource = resourcePlanner.plan(snapshot, self, config, windowMemory);
+        if (resource != null) {
+            return resource;
         }
 
         ActionCommand process = processPlanner.plan(snapshot, self, config);
@@ -76,6 +76,20 @@ class MainConvoyPlanner {
             return ActionCommand.move(nextHop);
         }
         return ActionCommand.waitAction();
+    }
+
+    private ActionCommand continueMovingAction(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
+        String nextNodeId = self.getNextNodeId();
+        if (snapshot.hasActiveEnemyGuard(nextNodeId)) {
+            ActionCommand guard = guardPlanner.plan(snapshot, self, config, nextNodeId);
+            if (guard != null) {
+                return guard;
+            }
+        }
+        if (snapshot.isObstacle(nextNodeId)) {
+            return ActionCommand.clear(nextNodeId);
+        }
+        return ActionCommand.move(nextNodeId);
     }
 
     private ActionCommand gateVerifyAction(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {

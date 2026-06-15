@@ -7,6 +7,8 @@ import com.huawei.game.client.l4.model.GameSnapshot;
 import com.huawei.game.client.l4.model.PlayerState;
 
 class ResourcePlanner {
+    private static final int URGENT_TASK_WINDOW_ROUNDS = 120;
+
     ActionCommand plan(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
                        WindowObjectiveMemory windowMemory) {
         if (self.hasResource("ICE_BOX") && self.getFreshness() < config.iceBoxFreshnessThreshold) {
@@ -20,13 +22,56 @@ class ResourcePlanner {
                 return ActionCommand.useResource("SHORT_HORSE");
             }
         }
+        if (self.hasResource("INTEL")) {
+            String target = chooseIntelTarget(snapshot, self, config);
+            if (target != null) {
+                return ActionCommand.useResource("INTEL", target);
+            }
+        }
         return claimBestResourceAtCurrentNode(snapshot, self, config, windowMemory);
+    }
+
+    private String chooseIntelTarget(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
+        JSONObject bestTask = null;
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !task.getBooleanValue("active")
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")
+                    || self.getCurrentNodeId().equals(task.getString("nodeId"))) {
+                continue;
+            }
+            if (bestTask == null || task.getIntValue("score") > bestTask.getIntValue("score")) {
+                bestTask = task;
+            }
+        }
+        if (bestTask != null && hasText(bestTask.getString("nodeId"))) {
+            return bestTask.getString("nodeId");
+        }
+        if (!config.gateNodeId.equals(self.getCurrentNodeId()) && snapshot.isNode(config.gateNodeId)) {
+            return config.gateNodeId;
+        }
+        for (String target : config.squadScoutTargets) {
+            if (!target.equals(self.getCurrentNodeId()) && snapshot.isNode(target)) {
+                return target;
+            }
+        }
+        return null;
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
     }
 
     private ActionCommand claimBestResourceAtCurrentNode(GameSnapshot snapshot, PlayerState self,
                                                         L4StrategyConfig config,
                                                         WindowObjectiveMemory windowMemory) {
         if (config.terminalNodeId.equals(self.getCurrentNodeId())) {
+            return null;
+        }
+        if (windowMemory != null
+                && windowMemory.hasResourceDrawAtNode(self.getCurrentNodeId())
+                && hasUrgentReachableTask(snapshot, self)) {
             return null;
         }
         JSONObject node = snapshot.node(self.getCurrentNodeId());
@@ -53,5 +98,31 @@ class ResourcePlanner {
             return ActionCommand.claimResource(self.getCurrentNodeId(), resourceType);
         }
         return null;
+    }
+
+    private boolean hasUrgentReachableTask(GameSnapshot snapshot, PlayerState self) {
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !task.getBooleanValue("active")
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")
+                    || self.getCurrentNodeId().equals(task.getString("nodeId"))) {
+                continue;
+            }
+            int expireRound = task.getIntValue("expireRound");
+            if (expireRound <= 0) {
+                continue;
+            }
+            int distance = snapshot.hopDistance(self.getCurrentNodeId(), task.getString("nodeId"));
+            if (distance == Integer.MAX_VALUE) {
+                continue;
+            }
+            int estimatedActionRound = snapshot.getRound() + distance + 1;
+            int remaining = expireRound - estimatedActionRound;
+            if (remaining > 0 && remaining <= URGENT_TASK_WINDOW_ROUNDS) {
+                return true;
+            }
+        }
+        return false;
     }
 }

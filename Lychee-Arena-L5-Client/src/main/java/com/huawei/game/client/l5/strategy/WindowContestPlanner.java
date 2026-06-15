@@ -54,6 +54,10 @@ class WindowContestPlanner {
 
     private String chooseAffordableCard(JSONObject contest, PlayerState self, L5StrategyConfig config,
                                         WindowObjectiveMemory windowMemory) {
+        String counter = chooseCounterCardAgainstExpectedBlue(contest, self, config);
+        if (counter != null) {
+            return counter;
+        }
         List<String> cards = config.cardsFor(contest.getString("contestType"));
         int offset = rotatedOffset(contest, self, cards.size(), windowMemory);
         for (int i = 0; i < cards.size(); i++) {
@@ -63,6 +67,40 @@ class WindowContestPlanner {
             }
         }
         return null;
+    }
+
+    private String chooseCounterCardAgainstExpectedBlue(JSONObject contest, PlayerState self, L5StrategyConfig config) {
+        if (!"RED".equals(self.getTeamId())) {
+            return null;
+        }
+        List<String> blueCards = config.cardsFor(contest.getString("contestType"));
+        if (blueCards.isEmpty()) {
+            return null;
+        }
+        int blueOffset = Math.floorMod(Math.max(1, contest.getIntValue("roundIndex")), blueCards.size());
+        String expectedBlueCard = blueCards.get(blueOffset);
+        for (String counter : countersFor(expectedBlueCard)) {
+            if (canPay(counter, self)) {
+                return counter;
+            }
+        }
+        return null;
+    }
+
+    private String[] countersFor(String card) {
+        if ("BING_ZHENG".equals(card)) {
+            return new String[]{"XIAN_GONG"};
+        }
+        if ("XIAN_GONG".equals(card)) {
+            return new String[]{"QIANG_XING", "YAN_DIE"};
+        }
+        if ("QIANG_XING".equals(card)) {
+            return new String[]{"YAN_DIE", "BING_ZHENG"};
+        }
+        if ("YAN_DIE".equals(card)) {
+            return new String[]{"BING_ZHENG"};
+        }
+        return new String[0];
     }
 
     private int rotatedOffset(JSONObject contest, PlayerState self, int cardCount, WindowObjectiveMemory windowMemory) {
