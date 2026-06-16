@@ -4,6 +4,7 @@ import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 import com.alibaba.fastjson.serializer.SerializerFeature;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -16,7 +17,7 @@ public class ArenaProtocol {
         outer.put("msg_name", messageName);
         outer.put("msg_data", messageData == null ? new JSONObject() : messageData);
         String body = stringToUnicode(JSON.toJSONString(outer, SerializerFeature.DisableCircularReferenceDetect));
-        return String.format(Locale.ENGLISH, "%05d%s", body.length(), body);
+        return String.format(Locale.ENGLISH, "%05d%s", body.getBytes(StandardCharsets.UTF_8).length, body);
     }
 
     public List<ArenaFrame> receive(String chunk) {
@@ -26,13 +27,15 @@ public class ArenaProtocol {
         List<ArenaFrame> frames = new ArrayList<>();
         while (buffer.length() >= 5) {
             int length = parseLength(buffer.substring(0, 5));
-            if (buffer.length() < 5 + length) {
+            String body = buffer.substring(5);
+            if (body.getBytes(StandardCharsets.UTF_8).length < length) {
                 break;
             }
-            String bodyText = buffer.substring(5, 5 + length);
-            buffer.delete(0, 5 + length);
-            JSONObject body = JSON.parseObject(bodyText);
-            frames.add(new ArenaFrame(body.getString("msg_name"), body, body.get("msg_data")));
+            int bodyEndIndex = findBodyEndIndex(body, length);
+            String bodyText = body.substring(0, bodyEndIndex);
+            buffer.delete(0, 5 + bodyEndIndex);
+            JSONObject bodyObject = JSON.parseObject(bodyText);
+            frames.add(new ArenaFrame(bodyObject.getString("msg_name"), bodyObject, bodyObject.get("msg_data")));
         }
         return frames;
     }
@@ -44,6 +47,21 @@ public class ArenaProtocol {
             buffer.setLength(0);
             throw new IllegalArgumentException("Invalid frame length prefix: " + prefix, ex);
         }
+    }
+
+    private int findBodyEndIndex(String body, int expectedBytes) {
+        int index = 0;
+        int bytes = 0;
+        while (index < body.length() && bytes < expectedBytes) {
+            int codePoint = body.codePointAt(index);
+            bytes += new String(Character.toChars(codePoint)).getBytes(StandardCharsets.UTF_8).length;
+            index += Character.charCount(codePoint);
+        }
+        if (bytes != expectedBytes) {
+            buffer.setLength(0);
+            throw new IllegalArgumentException("Invalid UTF-8 frame length: " + expectedBytes);
+        }
+        return index;
     }
 
     private static String stringToUnicode(String input) {

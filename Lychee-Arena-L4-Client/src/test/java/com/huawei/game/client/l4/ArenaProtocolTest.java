@@ -5,6 +5,7 @@ import com.huawei.game.client.l4.protocol.ArenaFrame;
 import com.huawei.game.client.l4.protocol.ArenaProtocol;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -33,5 +34,17 @@ class ArenaProtocolTest {
         List<ArenaFrame> frames = decoder.receive(frame.substring(8));
 
         assertThat(frames).extracting(ArenaFrame::getName).containsExactly("inquire");
+    }
+
+    @Test
+    void decodesServerFrameWhoseLengthPrefixUsesUtf8Bytes() {
+        ArenaProtocol decoder = new ArenaProtocol();
+        String body = "{\"msg_name\":\"start\",\"msg_data\":{\"matchId\":\"match_test\",\"name\":\"岭南果园\"}}";
+        String frame = String.format("%05d%s", body.getBytes(StandardCharsets.UTF_8).length, body);
+
+        List<ArenaFrame> frames = decoder.receive(frame);
+
+        assertThat(frames).extracting(ArenaFrame::getName).containsExactly("start");
+        assertThat(frames.get(0).getDataObject().getString("matchId")).isEqualTo("match_test");
     }
 }

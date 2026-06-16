@@ -162,6 +162,8 @@ public class LycheeNettyClient {
         private JSONObject readyPayload() {
             JSONObject payload = new JSONObject(true);
             payload.put("playerId", options.getPlayerId());
+            payload.put("matchId", snapshot.getMatchId());
+            payload.put("round", 1);
             return payload;
         }
 
