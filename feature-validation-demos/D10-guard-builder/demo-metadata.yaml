@@ -1,0 +1,36 @@
+demoId: D10-guard-builder
+displayName: 设卡防守型
+persona: 在关键汇合节点布置设卡拖慢对手，设卡后立即回到交付主线
+
+focusRules:
+  - SET_GUARD
+  - GUARD_DEFENSE
+  - GUARD_EROSION
+  - KEY_PASS_CONTROL
+  - GUARD_ACTION_POINT
+
+artifactId: official-d10-guard-builder-java-client
+mainClass: com.huawei.game.demo.official.d10.D10ClientApplication
+runCommand: java -jar official-d10-guard-builder-java-client.jar --player-id=10
+
+defaultPlayerId: 10
+defaultPlayerName: demo-d10-java
+
+fallback:
+  maxFocusRounds: 40
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D11-breaker
+  - D01-sprinter
+
+expectedEvents:
+  - GUARD_SET
+  - GUARD_WEATHERING
+  - MOVE_PROGRESS
+  - DELIVER_SUCCESS
+
+mustFinish: true
+knownLimitations:
+  - 不主动在对手路线上绕路设卡，只在己方主线顺路节点布防
+  - 设卡消耗 goodFruit，过度设卡会降低鲜度分和好果数量分

@@ -1,0 +1,36 @@
+demoId: D19-rush-finisher
+displayName: 冲刺终结型
+persona: 保留终局急策到 RUSH 阶段，按状态强提交 RUSH_SPEED 或 RUSH_PROTECT 完成终段爆发
+
+focusRules:
+  - RUSH_START
+  - RUSH_SPEED
+  - RUSH_PROTECT
+  - BREAK_ORDER
+  - DELIVER_SUCCESS
+
+artifactId: official-d19-rush-finisher-java-client
+mainClass: com.huawei.game.demo.official.d19.D19ClientApplication
+runCommand: java -jar official-d19-rush-finisher-java-client.jar --player-id=19
+
+defaultPlayerId: 19
+defaultPlayerName: demo-d19-java
+
+fallback:
+  maxFocusRounds: 80
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D18-gate-pressure
+  - D02-safe-courier
+
+expectedEvents:
+  - RUSH_START
+  - RUSH_TACTIC_USE
+  - VERIFY_GATE_COMPLETE
+  - DELIVER_SUCCESS
+
+mustFinish: true
+knownLimitations:
+  - 疾行令与马类 buff 冲突时会改用或重试护果令
+  - 终局急策本地只提交一次，服务端拒绝后才允许重新选择

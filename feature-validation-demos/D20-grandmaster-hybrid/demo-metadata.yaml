@@ -1,0 +1,39 @@
+demoId: D20-grandmaster-hybrid
+displayName: 综合高分型
+persona: 综合使用资源、任务、设卡、破卡、小队、窗口和终局急策，以 scoreDetail 复盘作为官方强 bot
+
+focusRules:
+  - SCORE_DETAIL
+  - WINDOW_CONTEST
+  - CLAIM_RESOURCE
+  - CLAIM_TASK
+  - RUSH_SPEED
+  - RUSH_PROTECT
+
+artifactId: official-d20-grandmaster-hybrid-java-client
+mainClass: com.huawei.game.demo.official.d20.D20ClientApplication
+runCommand: java -jar official-d20-grandmaster-hybrid-java-client.jar --player-id=20
+
+defaultPlayerId: 20
+defaultPlayerName: demo-d20-java
+
+fallback:
+  maxFocusRounds: 120
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D14-window-duelist
+  - D18-gate-pressure
+  - D19-rush-finisher
+
+expectedEvents:
+  - DELIVER_SUCCESS
+  - TASK_COMPLETE
+  - RESOURCE_CLAIM_SUCCESS
+  - WINDOW_CONTEST_START
+  - RUSH_TACTIC_USE
+
+mustFinish: true
+knownLimitations:
+  - 属于官方强 bot 样板，但仍优先保持可解释和可交付，不做深度搜索
+  - scoreDetail 主要用于赛后复盘，实时决策仍只使用公开 inquire 状态

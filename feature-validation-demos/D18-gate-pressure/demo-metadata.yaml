@@ -1,0 +1,36 @@
+demoId: D18-gate-pressure
+displayName: 宫门压迫型
+persona: 中后段减少绕路，提前压到 S14 朱雀门，在 RUSH 阶段强提交 VERIFY_GATE 争夺宫门节奏
+
+focusRules:
+  - VERIFY_GATE
+  - GATE_WINDOW
+  - GATE_CONTEST_WIN
+  - VERIFY_GATE_SUCCESS
+  - BREAK_ORDER
+
+artifactId: official-d18-gate-pressure-java-client
+mainClass: com.huawei.game.demo.official.d18.D18ClientApplication
+runCommand: java -jar official-d18-gate-pressure-java-client.jar --player-id=18
+
+defaultPlayerId: 18
+defaultPlayerName: demo-d18-java
+
+fallback:
+  maxFocusRounds: 80
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D19-rush-finisher
+  - D01-sprinter
+
+expectedEvents:
+  - GATE_CONTEST_WIN
+  - VERIFY_GATE_COMPLETE
+  - BREAK_ORDER_BIND
+  - DELIVER_SUCCESS
+
+mustFinish: true
+knownLimitations:
+  - RUSH 前到达 S14 会等待，避免普通阶段提前 VERIFY_GATE 被拒
+  - BREAK_ORDER 只在好果和坏果足够时绑定，否则走普通验核
