@@ -38,6 +38,22 @@ class D15DrawDenierAgentTest {
         assertThat(firstAction(actions, "WINDOW_CARD")).isNull();
     }
 
+    @Test
+    void rotatesCardWhenSecondBeatIsStillTied() {
+        D15DrawDenierAgent agent = new D15DrawDenierAgent(15);
+        agent.onStart(start());
+        JSONObject contest = contest();
+        contest.put("roundIndex", 2);
+        contest.put("redPoint", 1);
+        contest.put("bluePoint", 1);
+
+        JSONArray actions = actions(agent.onInquire(inquire(8, contest, new JSONArray())));
+
+        JSONObject card = firstAction(actions, "WINDOW_CARD");
+        assertThat(card).isNotNull();
+        assertThat(card.getString("card")).isEqualTo("XIAN_GONG");
+    }
+
     private JSONObject start() {
         JSONObject start = new JSONObject();
         start.put("edges", edges());

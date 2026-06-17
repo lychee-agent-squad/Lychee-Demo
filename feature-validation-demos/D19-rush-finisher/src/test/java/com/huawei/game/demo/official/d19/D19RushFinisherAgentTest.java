@@ -13,9 +13,20 @@ class D19RushFinisherAgentTest {
         D19RushFinisherAgent agent = new D19RushFinisherAgent(19);
         agent.onStart(start());
 
-        JSONArray actions = actions(agent.onInquire(inquire()));
+        JSONArray actions = actions(agent.onInquire(inquire(processCompleteEvents(), 0)));
 
         assertThat(firstAction(actions, "RUSH_SPEED")).isNotNull();
+    }
+
+    @Test
+    void doesNotAppendRushSpeedWhileStartingRequiredProcess() {
+        D19RushFinisherAgent agent = new D19RushFinisherAgent(19);
+        agent.onStart(start());
+
+        JSONArray actions = actions(agent.onInquire(inquire(new JSONArray(), 1)));
+
+        assertThat(actions.getJSONObject(0).getString("action")).isEqualTo("PROCESS");
+        assertThat(firstAction(actions, "RUSH_SPEED")).isNull();
     }
 
     private JSONObject start() {
@@ -24,19 +35,31 @@ class D19RushFinisherAgentTest {
         return start;
     }
 
-    private JSONObject inquire() {
+    private JSONObject inquire(JSONArray events, int guardActionPoint) {
         JSONObject inquire = new JSONObject();
         inquire.put("matchId", "match-test");
         inquire.put("round", 130);
         inquire.put("phase", "RUSH");
-        inquire.put("players", players());
+        inquire.put("players", players(guardActionPoint));
         inquire.put("nodes", nodes());
         inquire.put("edges", edges());
-        inquire.put("events", new JSONArray());
+        inquire.put("events", events);
         return inquire;
     }
 
-    private JSONArray players() {
+    private JSONArray processCompleteEvents() {
+        JSONArray events = new JSONArray();
+        JSONObject event = new JSONObject();
+        event.put("type", "PROCESS_COMPLETE");
+        JSONObject payload = new JSONObject();
+        payload.put("playerId", 19);
+        payload.put("targetNodeId", "S13");
+        event.put("payload", payload);
+        events.add(event);
+        return events;
+    }
+
+    private JSONArray players(int guardActionPoint) {
         JSONObject player = new JSONObject();
         player.put("playerId", 19);
         player.put("state", "IDLE");
@@ -47,7 +70,7 @@ class D19RushFinisherAgentTest {
         player.put("freshness", 88.0D);
         player.put("goodFruit", 5);
         player.put("badFruit", 1);
-        player.put("guardActionPoint", 1);
+        player.put("guardActionPoint", guardActionPoint);
         player.put("rushTacticUsedCount", 0);
         player.put("resources", new JSONObject());
         player.put("buffs", new JSONArray());

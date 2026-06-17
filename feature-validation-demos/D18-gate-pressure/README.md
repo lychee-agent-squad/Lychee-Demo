@@ -16,7 +16,7 @@ D18 中后段进入 `gatePressureMode`，减少资源和任务绕路，提前压
 ```text
 round>=100 或到达 S11/S13 -> 进入 gatePressureMode
 S14 且未 RUSH -> WAIT 等待宫门开放
-S14 且 RUSH -> VERIFY_GATE，条件允许则 rushTactic=BREAK_ORDER
+S14 且 RUSH -> VERIFY_GATE，好果或坏果满足其一则 rushTactic=BREAK_ORDER
 验核成功 -> 立即移动到 S15 并 DELIVER
 ```
 

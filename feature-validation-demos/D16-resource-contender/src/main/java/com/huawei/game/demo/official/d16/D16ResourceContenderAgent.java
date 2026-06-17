@@ -304,23 +304,28 @@ public final class D16ResourceContenderAgent implements DemoAgent {
         JSONArray results = inquireData.getJSONArray("actionResults");
         if (results != null) {
             for (int i = 0; i < results.size(); i++) {
-            JSONObject result = results.getJSONObject(i);
-            if (result == null || result.getIntValue("playerId") != playerId
-                    || result.getBooleanValue("accepted")) {
-                continue;
-            }
-            String action = result.getString("action");
-            // 任意动作被拒：按 playerId 错峰退避，打断与对手的锁步争夺。
-            rejectBackoffUntilRound = inquireData.getIntValue("round") + 1 + (playerId % 4);
-            if ("CLAIM_RESOURCE".equals(action) && hasText(lastClaimResourceKey)) {
-                abandonedClaims.add(lastClaimResourceKey);
-                LOG.info("放弃被拒领取，转向交付。key={}, errorCode={}", lastClaimResourceKey,
-                        result.getString("errorCode"));
-            }
-            if ("CLAIM_TASK".equals(action) && hasText(lastClaimTaskId)) {
-                abandonedTasks.add(lastClaimTaskId);
-                LOG.info("放弃被拒任务，转向交付。taskId={}, errorCode={}", lastClaimTaskId,
-                        result.getString("errorCode"));
+                JSONObject result = results.getJSONObject(i);
+                if (result == null || result.getIntValue("playerId") != playerId
+                        || result.getBooleanValue("accepted")) {
+                    continue;
+                }
+                String action = result.getString("action");
+                // 任意动作被拒：按 playerId 错峰退避，打断与对手的锁步争夺。
+                rejectBackoffUntilRound = inquireData.getIntValue("round") + 1 + (playerId % 4);
+                if ("CLAIM_RESOURCE".equals(action) && hasText(lastClaimResourceKey)) {
+                    if (shouldAbandonResourceClaim(lastClaimResourceKey, result.getString("errorCode"))) {
+                        abandonedClaims.add(lastClaimResourceKey);
+                        LOG.info("放弃被拒领取，转向交付。key={}, errorCode={}", lastClaimResourceKey,
+                                result.getString("errorCode"));
+                    } else {
+                        LOG.info("高价值资源被占，错峰后继续争夺。key={}, errorCode={}", lastClaimResourceKey,
+                                result.getString("errorCode"));
+                    }
+                }
+                if ("CLAIM_TASK".equals(action) && hasText(lastClaimTaskId)) {
+                    abandonedTasks.add(lastClaimTaskId);
+                    LOG.info("放弃被拒任务，转向交付。taskId={}, errorCode={}", lastClaimTaskId,
+                            result.getString("errorCode"));
                 }
             }
         }
@@ -356,13 +361,29 @@ public final class D16ResourceContenderAgent implements DemoAgent {
                 String rejectNode = payload.getString("targetNodeId");
                 String taskId = payload.getString("taskId");
                 if (hasText(resourceType) && hasText(rejectNode)) {
-                    abandonedClaims.add(rejectNode + "#" + resourceType);
+                    String key = rejectNode + "#" + resourceType;
+                    if (shouldAbandonResourceClaim(key, payload.getString("errorCode"))) {
+                        abandonedClaims.add(key);
+                    }
                 }
                 if (hasText(taskId)) {
                     abandonedTasks.add(taskId);
                 }
             }
         }
+    }
+
+    private boolean shouldAbandonResourceClaim(String resourceKey, String errorCode) {
+        if (!hasText(resourceKey)) {
+            return true;
+        }
+        if ("RESOURCE_NOT_ENOUGH".equals(errorCode) || "RESOURCE_NOT_FOUND".equals(errorCode)
+                || "RESOURCE_UNAVAILABLE".equals(errorCode)) {
+            return true;
+        }
+        String resourceType = resourceKey.substring(resourceKey.indexOf('#') + 1);
+        // D16 是资源争夺验证 bot：马类和冰鉴被同帧占用时只退避，不永久放弃。
+        return resourceValue(resourceType) < 70;
     }
 
     private Optional<RoleActionCommand> claimCurrentResource(String currentNodeId, JSONObject inquireData) {

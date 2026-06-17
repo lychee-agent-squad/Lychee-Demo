@@ -23,7 +23,19 @@ class D18GatePressureAgentTest {
         D18GatePressureAgent agent = new D18GatePressureAgent(18);
         agent.onStart(start());
 
-        JSONObject first = actions(agent.onInquire(inquire("RUSH"))).getJSONObject(0);
+        JSONObject first = actions(agent.onInquire(inquire("RUSH", 5, 3))).getJSONObject(0);
+
+        assertThat(first.getString("action")).isEqualTo("VERIFY_GATE");
+        assertThat(first.getString("targetNodeId")).isEqualTo("S14");
+        assertThat(first.getString("rushTactic")).isEqualTo("BREAK_ORDER");
+    }
+
+    @Test
+    void verifiesGateWithBreakOrderWhenOnlyGoodFruitCostIsAvailable() {
+        D18GatePressureAgent agent = new D18GatePressureAgent(18);
+        agent.onStart(start());
+
+        JSONObject first = actions(agent.onInquire(inquire("RUSH", 5, 0))).getJSONObject(0);
 
         assertThat(first.getString("action")).isEqualTo("VERIFY_GATE");
         assertThat(first.getString("targetNodeId")).isEqualTo("S14");
@@ -37,18 +49,22 @@ class D18GatePressureAgentTest {
     }
 
     private JSONObject inquire(String phase) {
+        return inquire(phase, 5, 3);
+    }
+
+    private JSONObject inquire(String phase, int goodFruit, int badFruit) {
         JSONObject inquire = new JSONObject();
         inquire.put("matchId", "match-test");
         inquire.put("round", 120);
         inquire.put("phase", phase);
-        inquire.put("players", players());
+        inquire.put("players", players(goodFruit, badFruit));
         inquire.put("nodes", nodes());
         inquire.put("edges", edges());
         inquire.put("events", new JSONArray());
         return inquire;
     }
 
-    private JSONArray players() {
+    private JSONArray players(int goodFruit, int badFruit) {
         JSONObject player = new JSONObject();
         player.put("playerId", 18);
         player.put("state", "IDLE");
@@ -57,8 +73,8 @@ class D18GatePressureAgentTest {
         player.put("verified", false);
         player.put("delivered", false);
         player.put("freshness", 88.0D);
-        player.put("goodFruit", 5);
-        player.put("badFruit", 3);
+        player.put("goodFruit", goodFruit);
+        player.put("badFruit", badFruit);
         player.put("guardActionPoint", 1);
         player.put("rushTacticUsedCount", 0);
         player.put("resources", new JSONObject());
