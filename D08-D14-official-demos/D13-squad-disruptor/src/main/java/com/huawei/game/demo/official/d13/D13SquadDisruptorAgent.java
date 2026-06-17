@@ -622,12 +622,8 @@ public final class D13SquadDisruptorAgent implements DemoAgent {
     }
 
     private String bestWindowCard(JSONObject playerState) {
-        // 文档 §4.9 克制表：兵争/献贡各克 2 张(最强)，验牒/强行各只克 1 张(最弱)。
-        // 故优先出“强且便宜”的兵争(1 护卫点)与献贡，验牒留到没有别的牌时再用。
+        // D13 也会设卡(供增援)，护卫行动点留给设卡，不消耗在兵争(BING_ZHENG)窗口牌上。
         JSONObject resources = playerState.getJSONObject("resources");
-        if (playerState.getIntValue("guardActionPoint") > 0) {
-            return "BING_ZHENG";
-        }
         if (playerState.getDoubleValue("freshness") >= 80.0D && playerState.getIntValue("goodFruit") > 0) {
             return "XIAN_GONG";
         }
