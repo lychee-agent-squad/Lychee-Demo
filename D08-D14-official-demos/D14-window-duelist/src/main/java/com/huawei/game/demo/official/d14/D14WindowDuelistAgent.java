@@ -7,8 +7,10 @@ import com.huawei.game.demo.official.d14.map.MapGraph;
 import com.huawei.game.demo.official.d14.protocol.ProtocolMessages;
 import com.huawei.game.demo.official.d14.protocol.RoleActionCommand;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -32,6 +34,8 @@ public final class D14WindowDuelistAgent implements DemoAgent {
     private String lastClaimResourceKey;
     private String lastClaimTaskId;
     private int rejectBackoffUntilRound;
+    // D14 侧重：对同一争夺资源最多重试 3 次（让窗口真正打满并争胜），仍不得手才放弃。
+    private final Map<String, Integer> claimAttempts = new HashMap<>();
     private MapGraph graph = new MapGraph();
 
     public D14WindowDuelistAgent(int playerId) {
@@ -48,6 +52,7 @@ public final class D14WindowDuelistAgent implements DemoAgent {
         lastClaimResourceKey = null;
         lastClaimTaskId = null;
         rejectBackoffUntilRound = 0;
+        claimAttempts.clear();
         LOG.info("D14 收到 start，已初始化路线图。playerId={}", playerId);
     }
 
@@ -312,9 +317,14 @@ public final class D14WindowDuelistAgent implements DemoAgent {
             // 任意动作被拒：按 playerId 错峰退避，打断与对手的锁步争夺。
             rejectBackoffUntilRound = inquireData.getIntValue("round") + 1 + (playerId % 4);
             if ("CLAIM_RESOURCE".equals(action) && hasText(lastClaimResourceKey)) {
-                abandonedClaims.add(lastClaimResourceKey);
-                LOG.info("放弃被拒领取，转向交付。key={}, errorCode={}", lastClaimResourceKey,
-                        result.getString("errorCode"));
+                int tries = claimAttempts.merge(lastClaimResourceKey, 1, Integer::sum);
+                if (tries >= 3) {
+                    abandonedClaims.add(lastClaimResourceKey);
+                    LOG.info("D14 同一资源争夺 {} 次仍未得手，放弃转交付。key={}", tries, lastClaimResourceKey);
+                } else {
+                    LOG.info("D14 资源窗口被拒(第 {} 次)，错峰后再争一次。key={}, errorCode={}", tries,
+                            lastClaimResourceKey, result.getString("errorCode"));
+                }
             }
             if ("CLAIM_TASK".equals(action) && hasText(lastClaimTaskId)) {
                 abandonedTasks.add(lastClaimTaskId);

@@ -178,7 +178,8 @@ public final class D10GuardBuilderAgent implements DemoAgent {
         if (hasActiveGuard(node)) {
             return Optional.empty();
         }
-        int extraGoodFruit = Math.min(2, Math.max(1, playerState.getIntValue("goodFruit") - 1));
+        // D10 侧重：尽量拉满防守值（KEY_PASS 上限 7，base2+extra*2 → extra=3），再用小队增援加固。
+        int extraGoodFruit = Math.min(3, Math.max(1, playerState.getIntValue("goodFruit") - 1));
         lastReinforceTarget = currentNodeId;
         return Optional.of(RoleActionCommand.setGuard(currentNodeId, extraGoodFruit));
     }
@@ -621,12 +622,8 @@ public final class D10GuardBuilderAgent implements DemoAgent {
     }
 
     private String bestWindowCard(JSONObject playerState) {
-        // 文档 §4.9 克制表：兵争/献贡各克 2 张(最强)，验牒/强行各只克 1 张(最弱)。
-        // 故优先出“强且便宜”的兵争(1 护卫点)与献贡，验牒留到没有别的牌时再用。
+        // D10 设卡型：护卫行动点是设卡的资源，不消耗在兵争(BING_ZHENG)窗口牌上，留着多设卡。
         JSONObject resources = playerState.getJSONObject("resources");
-        if (playerState.getIntValue("guardActionPoint") > 0) {
-            return "BING_ZHENG";
-        }
         if (playerState.getDoubleValue("freshness") >= 80.0D && playerState.getIntValue("goodFruit") > 0) {
             return "XIAN_GONG";
         }
