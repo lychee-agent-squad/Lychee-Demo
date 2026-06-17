@@ -75,7 +75,7 @@ public final class D19RushFinisherAgent implements DemoAgent {
         List<RoleActionCommand> actions = new ArrayList<>();
         actions.add(mainAction);
 
-        chooseRushAction(playerState, inquireData, round).ifPresent(actions::add);
+        chooseRushAction(playerState, inquireData, round, mainAction).ifPresent(actions::add);
         chooseWindowCard(playerState, inquireData, round).ifPresent(actions::add);
         chooseSquadAction(playerState, inquireData, round, mainAction).ifPresent(actions::add);
 
@@ -121,7 +121,11 @@ public final class D19RushFinisherAgent implements DemoAgent {
             return decision(round, playerState, RoleActionCommand.deliver(), "已验核并到达终点，提交交付");
         }
         if (!verified && VERIFY_GATE_NODE_ID.equals(currentNodeId)) {
-            return decision(round, playerState, RoleActionCommand.verifyGate(VERIFY_GATE_NODE_ID),
+            RoleActionCommand verifyGate = RoleActionCommand.verifyGate(VERIFY_GATE_NODE_ID);
+            if (isRushPhase(inquireData, round) && canUseBreakOrder(playerState)) {
+                verifyGate = verifyGate.withRushTactic("BREAK_ORDER");
+            }
+            return decision(round, playerState, verifyGate,
                     "已到朱雀门，提交宫门验核");
         }
 
@@ -574,9 +578,15 @@ public final class D19RushFinisherAgent implements DemoAgent {
         return hasText(bestNodeId) ? Optional.of(bestNodeId) : Optional.empty();
     }
 
-    private Optional<RoleActionCommand> chooseRushAction(JSONObject playerState, JSONObject inquireData, int round) {
+    private Optional<RoleActionCommand> chooseRushAction(JSONObject playerState, JSONObject inquireData, int round,
+                                                        RoleActionCommand mainAction) {
         if (!isRushPhase(inquireData, round) || playerState.getBooleanValue("delivered")
                 || rushTacticUsedLocally || playerState.getIntValue("rushTacticUsedCount") > 0) {
+            return Optional.empty();
+        }
+        if (!isRushCompanionAction(mainAction)) {
+            LOG.info("D19 跳过独立 rush 动作。round={}, main={}, reason=避免同拍主动作冲突",
+                    round, mainAction.getAction());
             return Optional.empty();
         }
         if (hasActiveMoveBuff(playerState) && playerState.getIntValue("goodFruit") >= 1) {
@@ -596,6 +606,20 @@ public final class D19RushFinisherAgent implements DemoAgent {
             return Optional.of(RoleActionCommand.rushProtect());
         }
         return Optional.empty();
+    }
+
+    private boolean canUseBreakOrder(JSONObject playerState) {
+        return !rushTacticUsedLocally && playerState.getIntValue("rushTacticUsedCount") <= 0
+                && (playerState.getIntValue("goodFruit") >= 1 || playerState.getIntValue("badFruit") >= 2);
+    }
+
+    private boolean isRushCompanionAction(RoleActionCommand mainAction) {
+        if (mainAction == null) {
+            return false;
+        }
+        String action = mainAction.getAction();
+        // 独立 rush 是附加加速/护果，只跟移动或等待并行；PROCESS/SET_GUARD/CLAIM 等会被服务端归为主动作冲突。
+        return "MOVE".equals(action) || "WAIT".equals(action);
     }
 
     private Optional<String> nextScoutTarget(String currentNodeId, Set<String> weatherPenalties,

@@ -130,6 +130,12 @@ public final class D17TaskContenderAgent implements DemoAgent {
                     "D17 强应用 CLAIM_TASK/TASK_WINDOW：当前位置存在活跃任务，优先处理并接受同帧争夺");
         }
 
+        Optional<RoleActionCommand> adjacentClearTask = claimAdjacentClearObstacleTask(currentNodeId, inquireData);
+        if (adjacentClearTask.isPresent()) {
+            return decision(round, playerState, adjacentClearTask.get(),
+                    "D17 识别相邻清障任务，从邻点提交 CLAIM_TASK，避免 MOVE 撞入障碍节点");
+        }
+
         Optional<RoleActionCommand> guardAction = chooseSetGuard(playerState, inquireData, currentNodeId);
         if (guardAction.isPresent()) {
             return decision(round, playerState, guardAction.get(), "位于关键汇合点且资源足够，主动布防拖慢对手");
@@ -415,6 +421,32 @@ public final class D17TaskContenderAgent implements DemoAgent {
         return Optional.empty();
     }
 
+    private Optional<RoleActionCommand> claimAdjacentClearObstacleTask(String currentNodeId, JSONObject inquireData) {
+        JSONArray tasks = inquireData.getJSONArray("tasks");
+        if (tasks == null) {
+            return Optional.empty();
+        }
+        int round = inquireData.getIntValue("round");
+        for (int i = 0; i < tasks.size(); i++) {
+            JSONObject task = tasks.getJSONObject(i);
+            String taskId = task == null ? "" : task.getString("taskId");
+            String nodeId = task == null ? "" : task.getString("nodeId");
+            int processRound = task == null ? 1 : Math.max(1, task.getIntValue("processRound"));
+            int expireRound = task == null ? 0 : task.getIntValue("expireRound");
+            if (!isProcessableTask(task) || !hasText(taskId) || !hasText(nodeId)
+                    || abandonedTasks.contains(taskId) || !isClearObstacleTask(task)
+                    || !isBlockedNode(nodeId, inquireData.getJSONArray("nodes"))
+                    || !isDirectNeighbor(inquireData.getJSONArray("edges"), currentNodeId, nodeId)
+                    || expireRound > 0 && round + processRound > expireRound) {
+                continue;
+            }
+            lastClaimTaskId = taskId;
+            taskContestTargets.add(taskId);
+            return Optional.of(RoleActionCommand.claimTask(taskId));
+        }
+        return Optional.empty();
+    }
+
     private Optional<String> nextHopTowardContestTask(String currentNodeId, String targetNodeId,
                                                      JSONObject inquireData, Set<String> weatherPenalties,
                                                      int round) {
@@ -441,6 +473,10 @@ public final class D17TaskContenderAgent implements DemoAgent {
             String nodeId = task.getString("nodeId");
             if (!hasText(taskId) || !hasText(nodeId) || abandonedTasks.contains(taskId)
                     || nodeId.equals(currentNodeId)) {
+                continue;
+            }
+            // 障碍节点不能作为普通任务终点；相邻 T04 清障已在主逻辑提前处理。
+            if (isBlockedNode(nodeId, inquireData.getJSONArray("nodes"))) {
                 continue;
             }
             int processRound = Math.max(1, task.getIntValue("processRound"));
@@ -483,6 +519,41 @@ public final class D17TaskContenderAgent implements DemoAgent {
             return 22;
         }
         return 20;
+    }
+
+    private boolean isProcessableTask(JSONObject task) {
+        return task != null && task.getBooleanValue("active")
+                && !task.getBooleanValue("completed") && !task.getBooleanValue("failed");
+    }
+
+    private boolean isClearObstacleTask(JSONObject task) {
+        String processType = task == null ? "" : task.getString("processType");
+        String taskType = task == null ? "" : task.getString("taskType");
+        return "CLEAR_OBSTACLE".equals(processType) || "T04".equals(taskType);
+    }
+
+    private boolean isBlockedNode(String nodeId, JSONArray nodes) {
+        return nodeById(nodes, nodeId).map(node -> node.getBooleanValue("hasObstacle")).orElse(false);
+    }
+
+    private boolean isDirectNeighbor(JSONArray edges, String currentNodeId, String targetNodeId) {
+        if (edges == null || !hasText(currentNodeId) || !hasText(targetNodeId)) {
+            return false;
+        }
+        for (int i = 0; i < edges.size(); i++) {
+            JSONObject edge = edges.getJSONObject(i);
+            if (edge == null) {
+                continue;
+            }
+            String from = edge.getString("fromNodeId");
+            String to = edge.getString("toNodeId");
+            boolean bidirectional = edge.getBooleanValue("bidirectional");
+            if (currentNodeId.equals(from) && targetNodeId.equals(to)
+                    || bidirectional && currentNodeId.equals(to) && targetNodeId.equals(from)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Optional<String> nextHopTowardUsefulResource(String currentNodeId, String targetNodeId,

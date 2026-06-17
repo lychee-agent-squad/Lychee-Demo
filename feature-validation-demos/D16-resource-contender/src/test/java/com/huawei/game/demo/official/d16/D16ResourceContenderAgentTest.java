@@ -13,11 +13,34 @@ class D16ResourceContenderAgentTest {
         D16ResourceContenderAgent agent = new D16ResourceContenderAgent(16);
         agent.onStart(start());
 
-        JSONObject first = actions(agent.onInquire(inquire())).getJSONObject(0);
+        JSONObject first = actions(agent.onInquire(inquire(7, new JSONArray(), "ICE_BOX"))).getJSONObject(0);
 
         assertThat(first.getString("action")).isEqualTo("CLAIM_RESOURCE");
         assertThat(first.getString("targetNodeId")).isEqualTo("S03");
         assertThat(first.getString("resourceType")).isEqualTo("ICE_BOX");
+    }
+
+    @Test
+    void retriesHighValueResourceAfterObjectBusyBackoff() {
+        D16ResourceContenderAgent agent = new D16ResourceContenderAgent(16);
+        agent.onStart(start());
+        actions(agent.onInquire(inquire(7, new JSONArray(), "FAST_HORSE")));
+        JSONArray actionResults = new JSONArray();
+        JSONObject result = new JSONObject();
+        result.put("playerId", 16);
+        result.put("action", "CLAIM_RESOURCE");
+        result.put("accepted", false);
+        result.put("errorCode", "OBJECT_BUSY");
+        result.put("targetNodeId", "S03");
+        result.put("resourceType", "FAST_HORSE");
+        actionResults.add(result);
+
+        actions(agent.onInquire(inquire(8, actionResults, "FAST_HORSE")));
+        JSONObject first = actions(agent.onInquire(inquire(12, new JSONArray(), "FAST_HORSE"))).getJSONObject(0);
+
+        assertThat(first.getString("action")).isEqualTo("CLAIM_RESOURCE");
+        assertThat(first.getString("targetNodeId")).isEqualTo("S03");
+        assertThat(first.getString("resourceType")).isEqualTo("FAST_HORSE");
     }
 
     private JSONObject start() {
@@ -26,14 +49,15 @@ class D16ResourceContenderAgentTest {
         return start;
     }
 
-    private JSONObject inquire() {
+    private JSONObject inquire(int round, JSONArray actionResults, String resourceType) {
         JSONObject inquire = new JSONObject();
         inquire.put("matchId", "match-test");
-        inquire.put("round", 7);
+        inquire.put("round", round);
         inquire.put("players", players());
-        inquire.put("nodes", nodes());
+        inquire.put("nodes", nodes(resourceType));
         inquire.put("edges", edges());
         inquire.put("events", new JSONArray());
+        inquire.put("actionResults", actionResults);
         return inquire;
     }
 
@@ -57,11 +81,11 @@ class D16ResourceContenderAgentTest {
         return players;
     }
 
-    private JSONArray nodes() {
+    private JSONArray nodes(String resourceType) {
         JSONArray nodes = new JSONArray();
         JSONObject resourceNode = node("S03");
         JSONObject stock = new JSONObject();
-        stock.put("ICE_BOX", 1);
+        stock.put(resourceType, 1);
         resourceNode.put("resourceStock", stock);
         nodes.add(resourceNode);
         nodes.add(node("S14"));

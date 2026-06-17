@@ -15,6 +15,7 @@ D15 主动加入资源、任务或宫门窗口，目标不是单纯赢下窗口�
 
 ```text
 遇到窗口 -> 优先出对手常用强牌 BING_ZHENG / XIAN_GONG
+第二拍仍同分 -> 主动切换 XIAN_GONG / YAN_DIE / QIANG_XING 破除同构锁步
 发生 WINDOW_CONTEST_DRAW -> 记录 drawCooldownUntilRound
 重复平局被抑制 -> 回主线交付，不继续撞冷却
 无窗口或成本不足 -> 按 VERIFY_GATE / DELIVER 主线推进
