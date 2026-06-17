@@ -1,0 +1,36 @@
+demoId: D17-task-contender
+displayName: 任务争夺型
+persona: 主动追逐高价值活跃皇榜任务，尝试通过 CLAIM_TASK 触发 TASK_WINDOW 并争取保护处理
+
+focusRules:
+  - CLAIM_TASK
+  - TASK_WINDOW
+  - TASK_CONTEST_WIN
+  - TASK_PROTECTION_START
+  - TASK_EXPIRE
+
+artifactId: official-d17-task-contender-java-client
+mainClass: com.huawei.game.demo.official.d17.D17ClientApplication
+runCommand: java -jar official-d17-task-contender-java-client.jar --player-id=17
+
+defaultPlayerId: 17
+defaultPlayerName: demo-d17-java
+
+fallback:
+  maxFocusRounds: 100
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D07-task-farmer
+  - D15-draw-denier
+
+expectedEvents:
+  - WINDOW_CONTEST_START
+  - TASK_CONTEST_WIN
+  - TASK_PROTECTION_START
+  - TASK_COMPLETE
+
+mustFinish: true
+knownLimitations:
+  - 任务过期或被保护时会放弃该 taskId，避免重复撞锁
+  - T04 相邻处理位置依赖服务端任务字段，字段缺失时只处理当前位置任务

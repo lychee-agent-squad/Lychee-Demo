@@ -1,0 +1,36 @@
+demoId: D15-draw-denier
+displayName: 平局阻断型
+persona: 主动参与窗口并优先制造三拍同分，利用 RESTING 和重复平局冷却阻断对手关键权益
+
+focusRules:
+  - WINDOW_CONTEST
+  - WINDOW_CARD
+  - WINDOW_CONTEST_DRAW
+  - WINDOW_CONTEST_REPEAT_SUPPRESSED
+  - RESTING
+
+artifactId: official-d15-draw-denier-java-client
+mainClass: com.huawei.game.demo.official.d15.D15ClientApplication
+runCommand: java -jar official-d15-draw-denier-java-client.jar --player-id=15
+
+defaultPlayerId: 15
+defaultPlayerName: demo-d15-java
+
+fallback:
+  maxFocusRounds: 80
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D14-window-duelist
+  - D17-task-contender
+
+expectedEvents:
+  - WINDOW_CONTEST_START
+  - WINDOW_CARD_REVEAL
+  - WINDOW_CONTEST_DRAW
+  - RESTING
+
+mustFinish: true
+knownLimitations:
+  - 无法提前知道对手本拍出牌，只能用热门强牌和资源状态提高平局概率
+  - 平局冷却期间会主动回主线，避免为了阻断而牺牲交付

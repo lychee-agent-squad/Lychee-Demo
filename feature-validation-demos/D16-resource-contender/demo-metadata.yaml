@@ -1,0 +1,36 @@
+demoId: D16-resource-contender
+displayName: 资源争夺型
+persona: 主动绕行并领取公开资源，尽量与对手形成同帧 CLAIM_RESOURCE 和 RESOURCE_WINDOW
+
+focusRules:
+  - CLAIM_RESOURCE
+  - RESOURCE_WINDOW
+  - WINDOW_CONTEST
+  - RESOURCE_CLAIM_SUCCESS
+  - OBJECT_BUSY
+
+artifactId: official-d16-resource-contender-java-client
+mainClass: com.huawei.game.demo.official.d16.D16ClientApplication
+runCommand: java -jar official-d16-resource-contender-java-client.jar --player-id=16
+
+defaultPlayerId: 16
+defaultPlayerName: demo-d16-java
+
+fallback:
+  maxFocusRounds: 90
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D04-resource-hunter
+  - D14-window-duelist
+
+expectedEvents:
+  - WINDOW_CONTEST_START
+  - RESOURCE_CLAIM_START
+  - RESOURCE_CLAIM_SUCCESS
+  - ACTION_REJECTED
+
+mustFinish: true
+knownLimitations:
+  - 当前只能根据公开节点库存和对手位置估计争夺时机
+  - 资源已触发过后手争抢后可能收到 OBJECT_BUSY，会放弃该资源转回交付
