@@ -1,0 +1,26 @@
+demoId: D02-safe-courier
+displayName: 稳健保鲜型
+persona: 偏向保鲜和稳交付，经过冰鉴资源点时优先补鲜度
+artifactId: D02-safe-courier
+mainClass: com.lychee.testdemo.d02.D02SafeCourierClient
+runCommand: java -jar target/D02-safe-courier.jar --host 127.0.0.1 --port 30000 --player-id 2202
+focusRules:
+  - MOVE
+  - PROCESS
+  - CLAIM_RESOURCE
+  - USE_RESOURCE
+  - DELIVER
+expectedEvents:
+  - RESOURCE_CLAIM
+  - RESOURCE_USE
+  - GOOD_TO_BAD
+  - DELIVER_SUCCESS
+fallback:
+  maxFocusRounds: 80
+  afterFocusFailed: RETURN_TO_DELIVERY
+recommendedOpponents:
+  - D01-sprinter
+mustFinish: true
+knownLimitations:
+  - 不主动做皇榜任务
+  - 只主动领取 ICE_BOX，不主动争抢其他资源

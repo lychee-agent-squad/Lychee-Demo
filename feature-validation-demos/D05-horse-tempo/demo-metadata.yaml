@@ -1,0 +1,28 @@
+﻿demoId: D05-horse-tempo
+displayName: Horse Tempo
+persona: Prioritizes FAST_HORSE or SHORT_HORSE, uses the horse buff, then keeps moving to delivery.
+artifactId: D05-horse-tempo
+mainClass: com.lychee.testdemo.d05.D05HorseTempoClient
+runCommand: java -jar target/D05-horse-tempo.jar --host 127.0.0.1 --port 30000 --player-id 5505
+focusRules:
+  - FAST_HORSE
+  - SHORT_HORSE
+  - USE_RESOURCE
+  - MOVE
+expectedEvents:
+  - MOVE_PROGRESS
+  - PROCESS_COMPLETE
+  - VERIFY_GATE_COMPLETE
+  - DELIVER_SUCCESS
+expectedErrorCodes: []
+expectedActionResults:
+  - accepted=true
+fallback:
+  maxFocusRounds: 140
+  afterFocusFailed: RETURN_TO_DELIVERY
+recommendedOpponents:
+  - D01-sprinter
+  - D03-weather-router
+mustFinish: true
+knownLimitations:
+  - Keeps a delivery fallback and may skip focus behavior when risk is too high.

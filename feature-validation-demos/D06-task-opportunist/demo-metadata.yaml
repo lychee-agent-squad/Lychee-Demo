@@ -1,0 +1,28 @@
+﻿demoId: D06-task-opportunist
+displayName: Task Opportunist
+persona: Only takes nearby low-risk tasks when the detour is small and expiry leaves slack.
+artifactId: D06-task-opportunist
+mainClass: com.lychee.testdemo.d06.D06TaskOpportunistClient
+runCommand: java -jar target/D06-task-opportunist.jar --host 127.0.0.1 --port 30000 --player-id 6606
+focusRules:
+  - CLAIM_TASK
+  - TASK_COMPLETE
+  - PROCESS
+  - DELIVER
+expectedEvents:
+  - MOVE_PROGRESS
+  - PROCESS_COMPLETE
+  - VERIFY_GATE_COMPLETE
+  - DELIVER_SUCCESS
+expectedErrorCodes: []
+expectedActionResults:
+  - accepted=true
+fallback:
+  maxFocusRounds: 140
+  afterFocusFailed: RETURN_TO_DELIVERY
+recommendedOpponents:
+  - D07-task-farmer
+  - D02-safe-courier
+mustFinish: true
+knownLimitations:
+  - Keeps a delivery fallback and may skip focus behavior when risk is too high.

@@ -1,0 +1,28 @@
+﻿demoId: D07-task-farmer
+displayName: Task Farmer
+persona: More aggressively farms tasks and small resource value before returning to final delivery.
+artifactId: D07-task-farmer
+mainClass: com.lychee.testdemo.d07.D07TaskFarmerClient
+runCommand: java -jar target/D07-task-farmer.jar --host 127.0.0.1 --port 30000 --player-id 7707
+focusRules:
+  - CLAIM_TASK
+  - TASK_COMPLETE
+  - BREAK_ORDER
+  - DELIVER
+expectedEvents:
+  - MOVE_PROGRESS
+  - PROCESS_COMPLETE
+  - VERIFY_GATE_COMPLETE
+  - DELIVER_SUCCESS
+expectedErrorCodes: []
+expectedActionResults:
+  - accepted=true
+fallback:
+  maxFocusRounds: 140
+  afterFocusFailed: RETURN_TO_DELIVERY
+recommendedOpponents:
+  - D06-task-opportunist
+  - D03-weather-router
+mustFinish: true
+knownLimitations:
+  - Keeps a delivery fallback and may skip focus behavior when risk is too high.
