@@ -19,8 +19,9 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
     private static final Logger LOG = LoggerFactory.getLogger(D20GrandmasterHybridAgent.class);
     private static final String VERIFY_GATE_NODE_ID = "S14";
     private static final String TERMINAL_NODE_ID = "S15";
-    private static final double ICE_BOX_FRESHNESS_THRESHOLD = 76.0D;
-    private static final Set<String> KEY_GUARD_NODES = Set.of("S10", "S11", "S13", "S14");
+    private static final double ICE_BOX_FRESHNESS_THRESHOLD = 84.0D;
+    private static final int MIN_CLAIM_RESOURCE_VALUE = 70;
+    private static final Set<String> KEY_GUARD_NODES = Set.of("S10", "S14");
     private static final Set<String> SCOUT_PRIORITY_NODES = Set.of("S10", "S11", "S13", "S14");
     private static final Set<String> PROCESS_STATIONS = Set.of("S02", "S04", "S05", "S11", "S13");
 
@@ -29,6 +30,7 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
     private final Set<String> processedStations = new HashSet<>();
     private final Set<String> abandonedClaims = new HashSet<>();
     private final Set<String> abandonedTasks = new HashSet<>();
+    private final Set<String> moveBlockedGuardNodes = new HashSet<>();
     private String lastClaimResourceKey;
     private String lastClaimTaskId;
     private int rejectBackoffUntilRound;
@@ -47,6 +49,7 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
         processedStations.clear();
         abandonedClaims.clear();
         abandonedTasks.clear();
+        moveBlockedGuardNodes.clear();
         lastClaimResourceKey = null;
         lastClaimTaskId = null;
         rejectBackoffUntilRound = 0;
@@ -77,7 +80,7 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
         List<RoleActionCommand> actions = new ArrayList<>();
         actions.add(mainAction);
 
-        chooseRushAction(playerState, inquireData, round).ifPresent(actions::add);
+        chooseRushAction(playerState, inquireData, round, mainAction).ifPresent(actions::add);
         chooseWindowCard(playerState, inquireData, round).ifPresent(actions::add);
         chooseSquadAction(playerState, inquireData, round, mainAction).ifPresent(actions::add);
 
@@ -130,7 +133,11 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
             return decision(round, playerState, RoleActionCommand.deliver(), "已验核并到达终点，提交交付");
         }
         if (!verified && VERIFY_GATE_NODE_ID.equals(currentNodeId)) {
-            return decision(round, playerState, RoleActionCommand.verifyGate(VERIFY_GATE_NODE_ID),
+            RoleActionCommand verifyGate = RoleActionCommand.verifyGate(VERIFY_GATE_NODE_ID);
+            if (isRushPhase(inquireData, round) && canUseBreakOrder(playerState)) {
+                verifyGate = verifyGate.withRushTactic("BREAK_ORDER");
+            }
+            return decision(round, playerState, verifyGate,
                     "已到朱雀门，提交宫门验核");
         }
 
@@ -144,14 +151,24 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
             return decision(round, playerState, resourceUse.get(), "当前库存存在可直接生效的资源");
         }
 
+        if ("TASK_SCORE".equals(grandmasterMode)) {
+            Optional<RoleActionCommand> currentTask = claimCurrentTask(currentNodeId, inquireData);
+            if (currentTask.isPresent()) {
+                return decision(round, playerState, currentTask.get(),
+                        "TASK_SCORE 模式下当前位置任务优先，抢分高于资源囤积");
+            }
+        }
+
         Optional<RoleActionCommand> currentResource = claimCurrentResource(currentNodeId, inquireData);
         if (currentResource.isPresent()) {
             return decision(round, playerState, currentResource.get(), "当前位置有高价值公开资源，优先领取");
         }
 
-        Optional<RoleActionCommand> currentTask = claimCurrentTask(currentNodeId, inquireData);
-        if (currentTask.isPresent()) {
-            return decision(round, playerState, currentTask.get(), "当前位置存在低风险活跃任务，优先处理");
+        if (!"TASK_SCORE".equals(grandmasterMode)) {
+            Optional<RoleActionCommand> currentTask = claimCurrentTask(currentNodeId, inquireData);
+            if (currentTask.isPresent()) {
+                return decision(round, playerState, currentTask.get(), "当前位置存在低风险活跃任务，优先处理");
+            }
         }
 
         Set<String> weatherPenalties = weatherPenalties(inquireData.getJSONObject("weather"));
@@ -198,8 +215,12 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
             return Optional.empty();
         }
         JSONObject nextNode = nodeById(inquireData.getJSONArray("nodes"), nextHop.get()).orElse(null);
-        if (!isEnemyGuard(nextNode, playerTeam(playerState))) {
+        boolean recentlyBlockedByGuard = moveBlockedGuardNodes.contains(nextHop.get());
+        if (!isEnemyGuard(nextNode, playerTeam(playerState)) && !recentlyBlockedByGuard) {
             return Optional.empty();
+        }
+        if (recentlyBlockedByGuard && !hasActiveGuard(nextNode)) {
+            return Optional.of(RoleActionCommand.forcedPass(nextHop.get()));
         }
         int defense = guardDefense(nextNode);
         int goodSpend = playerState.getIntValue("goodFruit") > 0 ? 1 : 0;
@@ -329,8 +350,14 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
                 continue;
             }
             String action = result.getString("action");
-            // 任意动作被拒：按 playerId 错峰退避，打断与对手的锁步争夺。
-            rejectBackoffUntilRound = inquireData.getIntValue("round") + 1 + (playerId % 4);
+            String errorCode = result.getString("errorCode");
+            String targetNodeId = result.getString("targetNodeId");
+            if ("MOVE_BLOCKED_BY_GUARD".equals(errorCode) && hasText(targetNodeId)) {
+                moveBlockedGuardNodes.add(targetNodeId);
+            } else {
+                // 任意非关隘拦路拒绝：短退避打断锁步，但不在终局前长时间空等。
+                rejectBackoffUntilRound = inquireData.getIntValue("round") + shortBackoffRounds();
+            }
             if ("RUSH_SPEED".equals(action) || "RUSH_PROTECT".equals(action)) {
                 rushTacticUsedLocally = false;
             }
@@ -375,10 +402,16 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
                 rushTacticUsedLocally = true;
                 LOG.info("D20 终局急策生效。round={}, tactic={}", round, payload.getString("rushTactic"));
             } else if ("ACTION_REJECTED".equals(type) || "INVALID_ACTION".equals(type)) {
-                // 被拒（含同帧锁冲突 OBJECT_BUSY/ROUND_CONFLICT）→ 按 playerId 错峰退避，打断锁步。
-                rejectBackoffUntilRound = Math.max(rejectBackoffUntilRound, round + 1 + (playerId % 8));
+                String errorCode = payload.getString("errorCode");
+                String targetNodeId = payload.getString("targetNodeId");
+                if ("MOVE_BLOCKED_BY_GUARD".equals(errorCode) && hasText(targetNodeId)) {
+                    moveBlockedGuardNodes.add(targetNodeId);
+                } else {
+                    // 被拒（含同帧锁冲突 OBJECT_BUSY/ROUND_CONFLICT）→ 短退避，避免尾段丢大量回合。
+                    rejectBackoffUntilRound = Math.max(rejectBackoffUntilRound, round + shortBackoffRounds());
+                }
                 String resourceType = payload.getString("resourceType");
-                String rejectNode = payload.getString("targetNodeId");
+                String rejectNode = targetNodeId;
                 String taskId = payload.getString("taskId");
                 if (hasText(resourceType) && hasText(rejectNode)) {
                     abandonedClaims.add(rejectNode + "#" + resourceType);
@@ -393,6 +426,9 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
     private Optional<RoleActionCommand> claimCurrentResource(String currentNodeId, JSONObject inquireData) {
         Optional<String> resource = bestResourceAt(currentNodeId, inquireData.getJSONArray("nodes"));
         if (resource.isEmpty()) {
+            return Optional.empty();
+        }
+        if (resourceValue(resource.get()) < MIN_CLAIM_RESOURCE_VALUE) {
             return Optional.empty();
         }
         String key = currentNodeId + "#" + resource.get();
@@ -598,10 +634,21 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
         return "BALANCED";
     }
 
-    private Optional<RoleActionCommand> chooseRushAction(JSONObject playerState, JSONObject inquireData, int round) {
+    private Optional<RoleActionCommand> chooseRushAction(JSONObject playerState, JSONObject inquireData, int round,
+                                                        RoleActionCommand mainAction) {
         if (!isRushPhase(inquireData, round) || playerState.getBooleanValue("delivered")
                 || rushTacticUsedLocally || playerState.getIntValue("rushTacticUsedCount") > 0) {
             return Optional.empty();
+        }
+        if (!isRushCompanionAction(mainAction)) {
+            LOG.info("D20 跳过独立 rush 动作。round={}, main={}, reason=避免同拍主动作冲突",
+                    round, mainAction.getAction());
+            return Optional.empty();
+        }
+        if ("MOVE".equals(mainAction.getAction()) && !hasActiveMoveBuff(playerState)
+                && playerState.getIntValue("goodFruit") >= 2 && playerState.getDoubleValue("freshness") >= 72.0D) {
+            rushTacticUsedLocally = true;
+            return Optional.of(RoleActionCommand.rushSpeed());
         }
         if (playerState.getDoubleValue("freshness") < 78.0D && playerState.getIntValue("goodFruit") >= 1) {
             rushTacticUsedLocally = true;
@@ -616,6 +663,20 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
             return Optional.of(RoleActionCommand.rushProtect());
         }
         return Optional.empty();
+    }
+
+    private boolean canUseBreakOrder(JSONObject playerState) {
+        return !rushTacticUsedLocally && playerState.getIntValue("rushTacticUsedCount") <= 0
+                && (playerState.getIntValue("goodFruit") >= 1 || playerState.getIntValue("badFruit") >= 2);
+    }
+
+    private boolean isRushCompanionAction(RoleActionCommand mainAction) {
+        if (mainAction == null) {
+            return false;
+        }
+        String action = mainAction.getAction();
+        // 独立 rush 只跟移动或等待并行，避免和 PROCESS/CLAIM/SET_GUARD 等主动作同拍冲突。
+        return "MOVE".equals(action) || "WAIT".equals(action);
     }
 
     private Optional<String> nextScoutTarget(String currentNodeId, Set<String> weatherPenalties,
@@ -735,10 +796,10 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
 
     private int detourBudget(int resourceValue) {
         if (resourceValue >= 90) {
-            return 6;
+            return 12;
         }
         if (resourceValue >= 70) {
-            return 4;
+            return 8;
         }
         return 0;
     }
@@ -763,6 +824,10 @@ public final class D20GrandmasterHybridAgent implements DemoAgent {
             return 10;
         }
         return 0;
+    }
+
+    private int shortBackoffRounds() {
+        return 1 + (playerId & 1);
     }
 
     private int resourceCount(JSONObject resources, String resourceType) {
