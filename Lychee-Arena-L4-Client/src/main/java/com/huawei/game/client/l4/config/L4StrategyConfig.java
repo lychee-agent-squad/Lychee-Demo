@@ -10,11 +10,15 @@ public class L4StrategyConfig {
     public String gateNodeId = "S14";
     public String terminalNodeId = "S15";
     public int rushMinRound = 390;
+    public int deliveryClosureRound = 360;
+    public int minTaskScoreBeforeDeliveryClosure = 50;
+    public List<String> preferredDeliveryRoute = new ArrayList<>(Arrays.asList(
+            "S01", "S02", "S03", "S07", "S09", "S10", "S11", "S12", "S13", "S14", "S15"));
     public double iceBoxFreshnessThreshold = 82.0D;
     public double rushProtectFreshnessThreshold = 76.0D;
     public double rushSpeedFreshnessFloor = 78.0D;
     public int guardExtraGoodFruit = 2;
-    public int maxTaskDetourHops = 2;
+    public int maxTaskDetourHops = 3;
     public List<String> resourcePriority = new ArrayList<>(Arrays.asList(
             "FAST_HORSE", "ICE_BOX", "SHORT_HORSE", "PASS_TOKEN", "OFFICIAL_PERMIT", "INTEL", "BOAT_RIGHT"));
     public List<String> strategicGuardNodes = new ArrayList<>(Arrays.asList("S03", "S10", "S11", "S13"));

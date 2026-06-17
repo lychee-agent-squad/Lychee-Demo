@@ -6,6 +6,8 @@ import com.huawei.game.client.l4.model.ActionCommand;
 import com.huawei.game.client.l4.model.GameSnapshot;
 import com.huawei.game.client.l4.model.PlayerState;
 
+import java.util.Objects;
+
 class ResourcePlanner {
     private static final int URGENT_TASK_WINDOW_ROUNDS = 120;
 
@@ -29,6 +31,30 @@ class ResourcePlanner {
             }
         }
         return claimBestResourceAtCurrentNode(snapshot, self, config, windowMemory);
+    }
+
+    ActionCommand claimTaskStartResourceAtCurrentNode(GameSnapshot snapshot, PlayerState self,
+                                                      WindowObjectiveMemory windowMemory) {
+        if (self.hasResource("FAST_HORSE") || self.hasResource("SHORT_HORSE")) {
+            return null;
+        }
+        if (!hasOpenHorseTaskAtCurrentNode(snapshot, self)) {
+            return null;
+        }
+        JSONObject node = snapshot.node(self.getCurrentNodeId());
+        JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
+        if (stock == null || stock.isEmpty()) {
+            return null;
+        }
+        if (stock.getIntValue("FAST_HORSE") > 0
+                && (windowMemory == null || !windowMemory.shouldAvoidResource(self.getCurrentNodeId(), "FAST_HORSE"))) {
+            return ActionCommand.claimResource(self.getCurrentNodeId(), "FAST_HORSE");
+        }
+        if (stock.getIntValue("SHORT_HORSE") > 0
+                && (windowMemory == null || !windowMemory.shouldAvoidResource(self.getCurrentNodeId(), "SHORT_HORSE"))) {
+            return ActionCommand.claimResource(self.getCurrentNodeId(), "SHORT_HORSE");
+        }
+        return null;
     }
 
     private String chooseIntelTarget(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
@@ -63,6 +89,23 @@ class ResourcePlanner {
         return value != null && !value.trim().isEmpty();
     }
 
+    private boolean hasOpenHorseTaskAtCurrentNode(GameSnapshot snapshot, PlayerState self) {
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !Objects.equals(self.getCurrentNodeId(), task.getString("nodeId"))
+                    || !task.getBooleanValue("active")
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")) {
+                continue;
+            }
+            if ("T06".equals(task.getString("taskTemplateId"))
+                    || "WIN_HORSE_WINDOW".equals(task.getString("processType"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private ActionCommand claimBestResourceAtCurrentNode(GameSnapshot snapshot, PlayerState self,
                                                         L4StrategyConfig config,
                                                         WindowObjectiveMemory windowMemory) {
@@ -75,6 +118,9 @@ class ResourcePlanner {
         if (windowMemory != null
                 && windowMemory.hasResourceDrawAtNode(self.getCurrentNodeId())
                 && hasUrgentReachableTask(snapshot, self)) {
+            return null;
+        }
+        if (self.getTaskScore() < config.minTaskScoreBeforeDeliveryClosure && hasReachableOpenTask(snapshot, self)) {
             return null;
         }
         JSONObject node = snapshot.node(self.getCurrentNodeId());
@@ -125,6 +171,32 @@ class ResourcePlanner {
             if (remaining > 0 && remaining <= URGENT_TASK_WINDOW_ROUNDS) {
                 return true;
             }
+        }
+        return false;
+    }
+
+    private boolean hasReachableOpenTask(GameSnapshot snapshot, PlayerState self) {
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !task.getBooleanValue("active")
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")
+                    || self.getCurrentNodeId().equals(task.getString("nodeId"))) {
+                continue;
+            }
+            String nodeId = task.getString("nodeId");
+            if (nodeId == null || nodeId.trim().isEmpty()) {
+                continue;
+            }
+            int distance = snapshot.hopDistance(self.getCurrentNodeId(), nodeId);
+            if (distance == Integer.MAX_VALUE) {
+                continue;
+            }
+            int expireRound = task.getIntValue("expireRound");
+            if (expireRound > 0 && snapshot.getRound() + distance + 1 >= expireRound) {
+                continue;
+            }
+            return true;
         }
         return false;
     }

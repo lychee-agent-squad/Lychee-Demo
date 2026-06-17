@@ -38,16 +38,14 @@ class MainConvoyPlanner {
             return continueMovingAction(snapshot, self, config);
         }
         if (config.gateNodeId.equals(self.getCurrentNodeId()) && !self.isVerified()) {
-            if (shouldDelayFinishForTaskScore(snapshot, self, config)) {
-                return routeForMoreTaskScore(snapshot, self, config, windowMemory);
+            ActionCommand scoreTaskRoute = routeForMoreTaskScore(snapshot, self, config, windowMemory);
+            if (scoreTaskRoute != null) {
+                return scoreTaskRoute;
             }
             return gateVerifyAction(snapshot, self, config);
         }
         if (config.terminalNodeId.equals(self.getCurrentNodeId()) && self.isVerified()) {
-            if (!shouldDelayFinishForTaskScore(snapshot, self, config)) {
-                return ActionCommand.deliver();
-            }
-            return routeForMoreTaskScore(snapshot, self, config, windowMemory);
+            return ActionCommand.deliver();
         }
 
         ActionCommand timedTask = taskPlanner.planTimedAtCurrentNode(snapshot, self, config, windowMemory);
@@ -55,29 +53,49 @@ class MainConvoyPlanner {
             return timedTask;
         }
 
-        ActionCommand lateGameClosure = lateGameClosureAction(snapshot, self, config);
-        if (lateGameClosure != null) {
-            return lateGameClosure;
-        }
-
-        ActionCommand deliveryClosure = deliveryClosureAction(snapshot, self, config);
-        if (deliveryClosure != null) {
-            return deliveryClosure;
-        }
-
         ActionCommand task = taskPlanner.planAtCurrentNode(snapshot, self, config, windowMemory);
         if (task != null) {
             return task;
         }
 
-        ActionCommand resource = resourcePlanner.plan(snapshot, self, config, windowMemory);
-        if (resource != null) {
-            return resource;
+        ActionCommand taskStartResource = resourcePlanner.claimTaskStartResourceAtCurrentNode(snapshot, self, windowMemory);
+        if (taskStartResource != null) {
+            return taskStartResource;
         }
 
         ActionCommand process = processPlanner.plan(snapshot, self, config);
         if (process != null) {
             return process;
+        }
+
+        ActionCommand heldResource = resourcePlanner.planHeldResource(snapshot, self, config);
+        if (heldResource != null) {
+            return heldResource;
+        }
+
+        ActionCommand speedResource = resourcePlanner.claimSpeedResourceAtCurrentNode(snapshot, self, windowMemory);
+        if (speedResource != null) {
+            return speedResource;
+        }
+
+        ActionCommand scoreTaskRoute = routeForMoreTaskScore(snapshot, self, config, windowMemory);
+        if (scoreTaskRoute != null) {
+            return scoreTaskRoute;
+        }
+
+        ActionCommand lateGameClosure = lateGameClosureAction(snapshot, self, config, windowMemory);
+        if (lateGameClosure != null) {
+            return lateGameClosure;
+        }
+
+        ActionCommand deliveryClosure = deliveryClosureAction(snapshot, self, config, windowMemory);
+        if (deliveryClosure != null) {
+            return deliveryClosure;
+        }
+
+        ActionCommand resource = resourcePlanner.plan(snapshot, self, config, windowMemory);
+        if (resource != null) {
+            return resource;
         }
 
         ActionCommand rush = rushPlanner.plan(snapshot, self, config);
@@ -118,8 +136,9 @@ class MainConvoyPlanner {
         return ActionCommand.move(nextNodeId);
     }
 
-    private ActionCommand lateGameClosureAction(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
-        if (!shouldStartDeliveryClosure(snapshot, self, config)) {
+    private ActionCommand lateGameClosureAction(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                                                WindowObjectiveMemory windowMemory) {
+        if (!shouldStartDeliveryClosure(snapshot, self, config, windowMemory)) {
             return null;
         }
         String target = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
@@ -139,8 +158,9 @@ class MainConvoyPlanner {
         return ActionCommand.move(nextHop);
     }
 
-    private ActionCommand deliveryClosureAction(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
-        if (!shouldCloseDeliveryLoop(snapshot, self, config)) {
+    private ActionCommand deliveryClosureAction(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                                                WindowObjectiveMemory windowMemory) {
+        if (!shouldCloseDeliveryLoop(snapshot, self, config, windowMemory)) {
             return null;
         }
         String target = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
@@ -154,8 +174,9 @@ class MainConvoyPlanner {
         return ActionCommand.move(nextHop);
     }
 
-    private boolean shouldCloseDeliveryLoop(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
-        if (!shouldStartDeliveryClosure(snapshot, self, config)) {
+    private boolean shouldCloseDeliveryLoop(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                                            WindowObjectiveMemory windowMemory) {
+        if (!shouldStartDeliveryClosure(snapshot, self, config, windowMemory)) {
             return false;
         }
         String target = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
@@ -163,70 +184,38 @@ class MainConvoyPlanner {
         return distance > 0 && distance <= DELIVERY_CLOSURE_HOP_LIMIT;
     }
 
-    private boolean shouldStartDeliveryClosure(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
+    private boolean shouldStartDeliveryClosure(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                                               WindowObjectiveMemory windowMemory) {
         if (snapshot.getRound() >= config.hardDeliveryClosureRound) {
             return true;
         }
-        if (shouldDelayFinishForTaskScore(snapshot, self, config)) {
+        if (shouldDelayFinishForTaskScore(snapshot, self, config, windowMemory)) {
             return false;
         }
         return snapshot.isRushPhase() || snapshot.getRound() >= config.deliveryClosureRound;
     }
 
-    private boolean shouldDelayFinishForTaskScore(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
+    private boolean shouldDelayFinishForTaskScore(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                                                  WindowObjectiveMemory windowMemory) {
         return self.getTaskScore() < config.minTaskScoreBeforeDeliveryClosure
                 && snapshot.getRound() < config.hardDeliveryClosureRound
-                && hasReachableScoreTask(snapshot, self, config);
+                && routePlanner.chooseScoreTaskTarget(snapshot, self, config, windowMemory) != null;
     }
 
     private ActionCommand routeForMoreTaskScore(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
                                                 WindowObjectiveMemory windowMemory) {
-        String target = routePlanner.chooseTarget(snapshot, self, config, windowMemory);
+        if (!shouldDelayFinishForTaskScore(snapshot, self, config, windowMemory)) {
+            return null;
+        }
+        String target = routePlanner.chooseScoreTaskTarget(snapshot, self, config, windowMemory);
         String nextHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), target, config);
         if (nextHop == null) {
-            return ActionCommand.waitAction();
+            return null;
         }
         if (snapshot.isObstacle(nextHop)) {
             return ActionCommand.clear(nextHop);
         }
         return ActionCommand.move(nextHop);
-    }
-
-    private boolean hasReachableScoreTask(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
-        for (JSONObject task : snapshot.getTasks()) {
-            if (task == null
-                    || task.getBooleanValue("completed")
-                    || task.getBooleanValue("failed")
-                    || (task.containsKey("active") && !task.getBooleanValue("active"))
-                    || (task.getIntValue("ownerPlayerId") != 0
-                    && task.getIntValue("ownerPlayerId") != self.getPlayerId())
-                    || !isScoreTask(task)) {
-                continue;
-            }
-            String nodeId = task.getString("nodeId");
-            if (!hasText(nodeId)) {
-                continue;
-            }
-            int distance = snapshot.hopDistance(self.getCurrentNodeId(), nodeId);
-            if (distance == Integer.MAX_VALUE) {
-                continue;
-            }
-            int expireRound = task.getIntValue("expireRound");
-            int estimatedActionRound = snapshot.getRound() + distance + 1;
-            if (expireRound > 0 && estimatedActionRound + config.taskExpireSafetyRounds >= expireRound) {
-                continue;
-            }
-            return true;
-        }
-        return false;
-    }
-
-    private boolean isScoreTask(JSONObject task) {
-        String processType = task.getString("processType");
-        return processType == null
-                || processType.trim().isEmpty()
-                || (!"RUSH_VERIFY_GATE".equals(processType)
-                && !"DELIVER_FRESHNESS_CHECK".equals(processType));
     }
 
     private ActionCommand gateVerifyAction(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {

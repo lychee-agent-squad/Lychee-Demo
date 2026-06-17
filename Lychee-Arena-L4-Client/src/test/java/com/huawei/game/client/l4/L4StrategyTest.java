@@ -167,8 +167,12 @@ class L4StrategyTest {
     }
 
     @Test
-    void doesNotClaimWindowTriggeredTaskDirectlyAtCurrentNode() {
-        GameSnapshot snapshot = snapshotAt("S04", false, false, null);
+    void claimsWindowTriggeredTaskDirectlyAtCurrentNode() {
+        GameSnapshot snapshot = snapshotAt("S04", false, false, null, self -> {
+            JSONObject resources = new JSONObject();
+            resources.put("SHORT_HORSE", 1);
+            self.put("resources", resources);
+        });
         JSONObject node = new JSONObject();
         node.put("nodeId", "S04");
         node.put("processType", "BOARD");
@@ -187,7 +191,36 @@ class L4StrategyTest {
 
         ActionCommand action = new L4Strategy().decide(snapshot);
 
-        assertThat(action.getAction()).isEqualTo("dock");
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("TASK_WINDOW_TRIGGERED");
+    }
+
+    @Test
+    void claimsHorseResourceBeforeHorseWindowTaskWhenMissingStartCost() {
+        GameSnapshot snapshot = snapshotAt("S04", false, false, null);
+        JSONObject node = new JSONObject();
+        node.put("nodeId", "S04");
+        node.put("processType", "BOARD");
+        node.put("processRound", 6);
+        JSONObject stock = new JSONObject();
+        stock.put("SHORT_HORSE", 1);
+        node.put("resourceStock", stock);
+        snapshot.getNodes().put("S04", node);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "TASK_HORSE_NEEDS_RESOURCE");
+        task.put("taskTemplateId", "T06");
+        task.put("nodeId", "S04");
+        task.put("processType", "WIN_HORSE_WINDOW");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 30);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getResourceType()).isEqualTo("SHORT_HORSE");
         assertThat(action.getTargetNodeId()).isEqualTo("S04");
     }
 
@@ -629,7 +662,7 @@ class L4StrategyTest {
     }
 
     @Test
-    void doesNotRepeatTheSameProcessNodeAfterSubmittingItOnce() {
+    void retriesProcessWhenServerReportsProcessRequired() {
         L4Strategy strategy = new L4Strategy();
         GameSnapshot snapshot = snapshotAt("S02", false, false, null);
         JSONObject node = new JSONObject();
@@ -639,14 +672,54 @@ class L4StrategyTest {
         snapshot.getNodes().put("S02", node);
 
         ActionCommand first = strategy.decide(snapshot);
+        snapshot.updateInquire(processRequiredActionResult());
         ActionCommand second = strategy.decide(snapshot);
 
         assertThat(first.getAction()).isEqualTo("PROCESS");
-        assertThat(second.getAction()).isNotEqualTo("PROCESS");
+        assertThat(second.getAction()).isEqualTo("PROCESS");
+        assertThat(second.getTargetNodeId()).isEqualTo("S02");
     }
 
     @Test
-    void repeatsProcessNodeWhenWindowTaskAppearsThere() {
+    void waitsAfterPublicProcessRoundConflictOutsideOwnRetrySlot() {
+        GameSnapshot snapshot = snapshotAt("S02", false, false, null);
+        JSONObject node = new JSONObject();
+        node.put("nodeId", "S02");
+        node.put("processType", "TRANSFER");
+        node.put("processRound", 4);
+        snapshot.getNodes().put("S02", node);
+        snapshot.updateInquire(processRoundConflictActionResult(43));
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("WAIT");
+    }
+
+    @Test
+    void waitsAfterSilentPublicProcessStartFailureOutsideOwnRetrySlot() {
+        L4Strategy strategy = new L4Strategy();
+        GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S01", "S02", "S03", "S14", "S15"),
+                "S02", false, false, null);
+        JSONObject node = new JSONObject();
+        node.put("nodeId", "S02");
+        node.put("processType", "TRANSFER");
+        node.put("processRound", 4);
+        snapshot.getNodes().put("S02", node);
+        snapshot.setRound(42);
+
+        ActionCommand first = strategy.decide(snapshot);
+        JSONObject nextInquire = inquireAt("S02", false, false, null, self -> {
+        }, new JSONArray(), null);
+        nextInquire.put("round", 43);
+        snapshot.updateInquire(nextInquire);
+        ActionCommand second = strategy.decide(snapshot);
+
+        assertThat(first.getAction()).isEqualTo("PROCESS");
+        assertThat(second.getAction()).isEqualTo("WAIT");
+    }
+
+    @Test
+    void claimsWindowTaskWhenItAppearsAfterDockProcess() {
         L4Strategy strategy = new L4Strategy();
         GameSnapshot snapshot = snapshotAt("S04", false, false, null);
         JSONObject node = new JSONObject();
@@ -668,7 +741,8 @@ class L4StrategyTest {
         ActionCommand second = strategy.decide(snapshot);
 
         assertThat(first.getAction()).isEqualTo("dock");
-        assertThat(second.getAction()).isEqualTo("dock");
+        assertThat(second.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(second.getTaskId()).isEqualTo("TASK_DOCK_AFTER_PROCESS");
     }
 
     @Test
@@ -705,11 +779,15 @@ class L4StrategyTest {
     }
 
     @Test
-    void stillDetoursForOpenTaskWhileServerPhaseIsNormalAfterConfiguredRushRound() {
+    void closesDeliveryRouteAfterConfiguredClosureRoundEvenWhenTaskIsOpen() {
         GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S01", "S02", "S14"),
                 "S01", false, false, null);
-        snapshot.updateStart(startWithEdges("S01", "S07", "S14"));
         snapshot.setRound(410);
+        JSONObject start = startWithEdges("S01", "S02", "S14");
+        JSONArray edges = start.getJSONArray("edges");
+        edges.add(edge("S01", "S07"));
+        edges.add(edge("S07", "S14"));
+        snapshot.updateStart(start);
         JSONObject task = new JSONObject();
         task.put("taskId", "LATE_NORMAL_TASK");
         task.put("nodeId", "S07");
@@ -722,7 +800,143 @@ class L4StrategyTest {
         ActionCommand action = new L4Strategy().decide(snapshot);
 
         assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S02");
+    }
+
+    @Test
+    void l4ClosesAfterTaskMilestoneEvenWhenModerateTaskDetourIsOpen() {
+        JSONObject start = startWithEdges("S01", "S14");
+        JSONArray edges = start.getJSONArray("edges");
+        edges.add(edge("S01", "S07"));
+        edges.add(edge("S07", "S08"));
+        edges.add(edge("S08", "S09"));
+        edges.add(edge("S09", "S14"));
+        GameSnapshot snapshot = snapshotAtWithStart(start, "S01", false, false, null,
+                self -> self.put("taskScore", 50));
+        snapshot.setRound(260);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "MODERATE_DETOUR_TASK");
+        task.put("nodeId", "S08");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 20);
+        task.put("expireRound", 420);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S14");
+    }
+
+    @Test
+    void l4KeepsChasingReachableTaskBeforeTaskScoreMilestone() {
+        JSONObject start = startWithEdges("S01", "S14");
+        JSONArray edges = start.getJSONArray("edges");
+        edges.add(edge("S01", "S07"));
+        edges.add(edge("S07", "S08"));
+        edges.add(edge("S08", "S09"));
+        edges.add(edge("S09", "S14"));
+        GameSnapshot snapshot = snapshotAtWithStart(start, "S01", false, false, null,
+                self -> self.put("taskScore", 0));
+        snapshot.setRound(260);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "MODERATE_DETOUR_TASK");
+        task.put("nodeId", "S08");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 25);
+        task.put("expireRound", 420);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
         assertThat(action.getTargetNodeId()).isEqualTo("S07");
+    }
+
+    @Test
+    void l4SkipsBackwardWaterTaskAfterReachingMainLine() {
+        JSONObject start = startWithEdges("S07", "S09", "S10", "S11", "S14");
+        JSONArray edges = start.getJSONArray("edges");
+        edges.add(edge("S07", "S04"));
+        edges.add(edge("S04", "S05"));
+        edges.add(edge("S05", "S09"));
+        GameSnapshot snapshot = snapshotAtWithStart(start, "S07", false, false, null);
+        snapshot.setRound(160);
+        JSONObject backwardTask = new JSONObject();
+        backwardTask.put("taskId", "BACKWARD_S04_TASK");
+        backwardTask.put("nodeId", "S04");
+        backwardTask.put("active", true);
+        backwardTask.put("completed", false);
+        backwardTask.put("failed", false);
+        backwardTask.put("score", 30);
+        backwardTask.put("expireRound", 420);
+        snapshot.getTasks().add(backwardTask);
+        JSONObject forwardTask = new JSONObject();
+        forwardTask.put("taskId", "FORWARD_S11_TASK");
+        forwardTask.put("nodeId", "S11");
+        forwardTask.put("active", true);
+        forwardTask.put("completed", false);
+        forwardTask.put("failed", false);
+        forwardTask.put("score", 25);
+        forwardTask.put("expireRound", 420);
+        snapshot.getTasks().add(forwardTask);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+    }
+
+    @Test
+    void l4SkipsCurrentResourceWhenReachableTaskIsNeededForMilestone() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S04", "S05", "S14"),
+                "S04", false, false, null);
+        snapshot.setRound(260);
+        JSONObject node = new JSONObject();
+        node.put("nodeId", "S04");
+        JSONObject stock = new JSONObject();
+        stock.put("SHORT_HORSE", 1);
+        node.put("resourceStock", stock);
+        snapshot.getNodes().put("S04", node);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "TASK_NEEDED_S05");
+        task.put("nodeId", "S05");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 20);
+        task.put("expireRound", 420);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S05");
+    }
+
+    @Test
+    void l4ClosesDeliveryAfterTaskMilestoneInsteadOfClaimingLateCurrentTask() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S09", "S10", "S14"),
+                "S09", false, false, null, self -> self.put("taskScore", 20));
+        snapshot.setRound(400);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "LATE_CURRENT_TASK");
+        task.put("nodeId", "S09");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 20);
+        task.put("expireRound", 510);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S10");
     }
 
     private GameSnapshot snapshotAt(String currentNodeId, boolean verified, boolean delivered, String nextNodeId) {
@@ -850,6 +1064,36 @@ class L4StrategyTest {
         return inquire;
     }
 
+    private JSONObject processRequiredActionResult() {
+        JSONObject inquire = new JSONObject();
+        inquire.put("matchId", "match_001");
+        inquire.put("round", 8);
+        JSONArray results = new JSONArray();
+        JSONObject result = new JSONObject();
+        result.put("playerId", 2002);
+        result.put("result", "ACTION_REJECTED");
+        result.put("errorCode", "PROCESS_REQUIRED");
+        results.add(result);
+        inquire.put("actionResults", results);
+        return inquire;
+    }
+
+    private JSONObject processRoundConflictActionResult(int round) {
+        JSONObject inquire = new JSONObject();
+        inquire.put("matchId", "match_001");
+        inquire.put("round", round);
+        JSONArray results = new JSONArray();
+        JSONObject result = new JSONObject();
+        result.put("playerId", 2002);
+        result.put("result", "ACTION_REJECTED");
+        result.put("errorCode", "OBJECT_BUSY");
+        result.put("objectKey", "PROCESS:S02:TRANSFER");
+        result.put("ownerProcessType", "ROUND_CONFLICT");
+        results.add(result);
+        inquire.put("actionResults", results);
+        return inquire;
+    }
+
     private JSONObject windowDrawEvent(String eventId, String contestType, String targetNodeId,
                                        String taskId, String resourceType) {
         JSONObject event = new JSONObject();
@@ -943,14 +1187,18 @@ class L4StrategyTest {
         start.put("matchId", "match_001");
         JSONArray edges = new JSONArray();
         for (int i = 0; i < nodes.length - 1; i++) {
-            JSONObject edge = new JSONObject();
-            edge.put("edgeId", nodes[i] + "_" + nodes[i + 1]);
-            edge.put("fromNode", nodes[i]);
-            edge.put("toNode", nodes[i + 1]);
-            edge.put("bidirectional", true);
-            edges.add(edge);
+            edges.add(edge(nodes[i], nodes[i + 1]));
         }
         start.put("edges", edges);
         return start;
+    }
+
+    private JSONObject edge(String from, String to) {
+        JSONObject edge = new JSONObject();
+        edge.put("edgeId", from + "_" + to);
+        edge.put("fromNode", from);
+        edge.put("toNode", to);
+        edge.put("bidirectional", true);
+        return edge;
     }
 }

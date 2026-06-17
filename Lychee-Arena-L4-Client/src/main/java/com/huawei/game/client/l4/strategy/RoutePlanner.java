@@ -22,7 +22,11 @@ class RoutePlanner {
         return taskTarget == null ? config.gateNodeId : taskTarget;
     }
 
-    String nextHop(GameSnapshot snapshot, String fromNodeId, String targetNodeId) {
+    String nextHop(GameSnapshot snapshot, String fromNodeId, String targetNodeId, L4StrategyConfig config) {
+        String preferredDeliveryHop = preferredDeliveryHop(snapshot, fromNodeId, targetNodeId, config);
+        if (preferredDeliveryHop != null) {
+            return preferredDeliveryHop;
+        }
         List<String> path = snapshot.path(fromNodeId, targetNodeId, true, true);
         if (path.size() > 1) {
             return path.get(1);
@@ -36,5 +40,22 @@ class RoutePlanner {
             return path.get(1);
         }
         return null;
+    }
+
+    private String preferredDeliveryHop(GameSnapshot snapshot, String fromNodeId, String targetNodeId,
+                                        L4StrategyConfig config) {
+        if (snapshot == null || fromNodeId == null || targetNodeId == null) {
+            return null;
+        }
+        if (!config.gateNodeId.equals(targetNodeId) && !config.terminalNodeId.equals(targetNodeId)) {
+            return null;
+        }
+        List<String> route = config.preferredDeliveryRoute;
+        int currentIndex = route.indexOf(fromNodeId);
+        if (currentIndex < 0 || currentIndex >= route.size() - 1) {
+            return null;
+        }
+        String next = route.get(currentIndex + 1);
+        return snapshot.neighbors(fromNodeId).contains(next) ? next : null;
     }
 }

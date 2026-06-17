@@ -30,6 +30,7 @@ class TaskPlanner {
                 .filter(item -> item.getDoubleValue("requiredFreshness") <= 0.0D
                         || self.getFreshness() >= item.getDoubleValue("requiredFreshness"))
                 .filter(item -> hasEnoughTime(snapshot, item, 0))
+                .filter(item -> taskStartCostReady(item, self))
                 .filter(this::isDirectClaimTask)
                 .filter(item -> windowMemory == null || !windowMemory.shouldAvoidTask(item.getString("taskId")))
                 .max(Comparator.comparingInt(item -> item.getIntValue("score")));
@@ -38,7 +39,10 @@ class TaskPlanner {
 
     String bestDetourTarget(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
                             WindowObjectiveMemory windowMemory) {
-        if (snapshot.isRushPhase() || self.isVerified()) {
+        if (snapshot.isRushPhase()
+                || snapshot.getRound() >= config.deliveryClosureRound
+                || self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure
+                || self.isVerified()) {
             return null;
         }
         String mainTarget = config.gateNodeId;
@@ -56,9 +60,15 @@ class TaskPlanner {
             if (nodeId == null || nodeId.equals(self.getCurrentNodeId())) {
                 continue;
             }
+            if (isBehindMainLine(self.getCurrentNodeId(), nodeId)) {
+                continue;
+            }
             int toTask = snapshot.hopDistance(self.getCurrentNodeId(), nodeId);
             int taskToGate = snapshot.hopDistance(nodeId, mainTarget);
             if (toTask == Integer.MAX_VALUE || taskToGate == Integer.MAX_VALUE || direct == Integer.MAX_VALUE) {
+                continue;
+            }
+            if (isBacktrackingTask(snapshot, self.getCurrentNodeId(), nodeId, mainTarget)) {
                 continue;
             }
             if (!hasEnoughTime(snapshot, task, toTask)) {
@@ -77,6 +87,60 @@ class TaskPlanner {
         return bestNode;
     }
 
+    private boolean isBehindMainLine(String currentNodeId, String taskNodeId) {
+        int currentRank = mainLineRank(currentNodeId);
+        int taskRank = mainLineRank(taskNodeId);
+        return currentRank >= mainLineRank("S07") && taskRank >= 0 && taskRank < currentRank;
+    }
+
+    private int mainLineRank(String nodeId) {
+        if ("S01".equals(nodeId)) {
+            return 0;
+        }
+        if ("S02".equals(nodeId)) {
+            return 1;
+        }
+        if ("S03".equals(nodeId)) {
+            return 2;
+        }
+        if ("S04".equals(nodeId) || "S05".equals(nodeId)) {
+            return 3;
+        }
+        if ("S07".equals(nodeId)) {
+            return 4;
+        }
+        if ("S09".equals(nodeId)) {
+            return 5;
+        }
+        if ("S10".equals(nodeId)) {
+            return 6;
+        }
+        if ("S11".equals(nodeId)) {
+            return 7;
+        }
+        if ("S12".equals(nodeId)) {
+            return 8;
+        }
+        if ("S13".equals(nodeId)) {
+            return 9;
+        }
+        if ("S14".equals(nodeId)) {
+            return 10;
+        }
+        if ("S15".equals(nodeId)) {
+            return 11;
+        }
+        return -1;
+    }
+
+    private boolean isBacktrackingTask(GameSnapshot snapshot, String currentNodeId, String taskNodeId,
+                                       String mainTarget) {
+        if (currentNodeId == null || taskNodeId == null || currentNodeId.equals(taskNodeId)) {
+            return false;
+        }
+        return snapshot.path(taskNodeId, mainTarget, true, true).contains(currentNodeId);
+    }
+
     private boolean taskIsOpenForObjective(JSONObject task, PlayerState self) {
         return task != null
                 && (!task.containsKey("active") || task.getBooleanValue("active"))
@@ -92,8 +156,14 @@ class TaskPlanner {
         if (expireRound <= 0) {
             return true;
         }
-        int estimatedActionRound = snapshot.getRound() + Math.max(0, travelHops) + 1;
+        int estimatedActionRound = snapshot.getRound() + Math.max(0, travelHops) + 1 + taskActionRounds(task);
         return estimatedActionRound < expireRound;
+    }
+
+    private int taskActionRounds(JSONObject task) {
+        int configured = task == null ? 0 : Math.max(task.getIntValue("processRound"),
+                Math.max(task.getIntValue("processRounds"), task.getIntValue("durationRounds")));
+        return Math.max(1, configured);
     }
 
     private boolean isDirectClaimTask(JSONObject task) {
@@ -101,18 +171,27 @@ class TaskPlanner {
         if (processType == null || processType.trim().isEmpty()) {
             return true;
         }
-        return !processType.startsWith("WIN_")
-                && !"RUSH_VERIFY_GATE".equals(processType)
+        return !"RUSH_VERIFY_GATE".equals(processType)
                 && !"DELIVER_FRESHNESS_CHECK".equals(processType);
     }
 
     private boolean isActionableObjectiveTask(JSONObject task) {
-        return isDirectClaimTask(task) || isWindowTriggerTask(task);
+        return isDirectClaimTask(task);
     }
 
-    private boolean isWindowTriggerTask(JSONObject task) {
-        String processType = task == null ? null : task.getString("processType");
-        return processType != null && processType.startsWith("WIN_");
+    private boolean taskStartCostReady(JSONObject task, PlayerState self) {
+        if (!requiresHorseResource(task)) {
+            return true;
+        }
+        return self.hasResource("FAST_HORSE") || self.hasResource("SHORT_HORSE");
+    }
+
+    private boolean requiresHorseResource(JSONObject task) {
+        if (task == null) {
+            return false;
+        }
+        return "T06".equals(task.getString("taskTemplateId"))
+                || "WIN_HORSE_WINDOW".equals(task.getString("processType"));
     }
 
     private boolean opponentIsAtSameNode(GameSnapshot snapshot, PlayerState self) {

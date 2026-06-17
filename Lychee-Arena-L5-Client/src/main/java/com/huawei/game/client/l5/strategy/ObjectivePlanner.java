@@ -5,6 +5,7 @@ import com.huawei.game.client.l5.config.L5StrategyConfig;
 import com.huawei.game.client.l5.model.GameSnapshot;
 import com.huawei.game.client.l5.model.PlayerState;
 
+import java.util.List;
 import java.util.Map;
 
 class ObjectivePlanner {
@@ -34,6 +35,12 @@ class ObjectivePlanner {
         return best.nodeId;
     }
 
+    String chooseScoreTaskTarget(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                                 WindowObjectiveMemory windowMemory) {
+        Candidate candidate = bestScoreMilestoneTaskTarget(snapshot, self, config, windowMemory);
+        return candidate == null ? null : candidate.nodeId;
+    }
+
     private Candidate bestTaskTarget(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
                                      int directCost, String fallback, WindowObjectiveMemory windowMemory) {
         if (snapshot.isRushPhase()) {
@@ -51,12 +58,15 @@ class ObjectivePlanner {
             if (nodeId == null || nodeId.equals(self.getCurrentNodeId())) {
                 continue;
             }
+            if (isBacktrackingTask(snapshot, self, nodeId, fallback, config)) {
+                continue;
+            }
             int toObjective = routeEvaluator.weightedCost(snapshot, self.getCurrentNodeId(), nodeId, true, true, config);
             int objectiveToGate = routeEvaluator.weightedCost(snapshot, nodeId, fallback, true, true, config);
             if (toObjective >= UNREACHABLE || objectiveToGate >= UNREACHABLE || directCost >= UNREACHABLE) {
                 continue;
             }
-            if (willExpireBeforeArrival(snapshot, task, toObjective, config)) {
+            if (willExpireBeforeCompletion(snapshot, task, toObjective, config)) {
                 continue;
             }
             int detour = Math.max(0, toObjective + objectiveToGate - directCost);
@@ -68,6 +78,121 @@ class ObjectivePlanner {
             best = better(best, positive(nodeId, value));
         }
         return best;
+    }
+
+    private Candidate bestScoreMilestoneTaskTarget(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                                                   WindowObjectiveMemory windowMemory) {
+        if (snapshot.isRushPhase() || self.isVerified()) {
+            return null;
+        }
+        String fallback = config.gateNodeId;
+        int directCost = routeEvaluator.weightedCost(snapshot, self.getCurrentNodeId(), fallback, true, true, config);
+        if (directCost >= UNREACHABLE) {
+            directCost = routeEvaluator.weightedCost(snapshot, self.getCurrentNodeId(), fallback, false, false, config);
+        }
+        Candidate best = null;
+        for (JSONObject task : snapshot.getTasks()) {
+            if (!taskIsOpenForSelf(task, self)) {
+                continue;
+            }
+            if (windowMemory != null && windowMemory.shouldAvoidTask(task.getString("taskId"))) {
+                continue;
+            }
+            String nodeId = task.getString("nodeId");
+            if (nodeId == null || nodeId.equals(self.getCurrentNodeId())) {
+                continue;
+            }
+            if (isBacktrackingTask(snapshot, self, nodeId, fallback, config)) {
+                continue;
+            }
+            int toObjective = routeEvaluator.weightedCost(snapshot, self.getCurrentNodeId(), nodeId, true, true, config);
+            int objectiveToGate = routeEvaluator.weightedCost(snapshot, nodeId, fallback, true, true, config);
+            if (toObjective >= UNREACHABLE || objectiveToGate >= UNREACHABLE) {
+                continue;
+            }
+            if (willExpireBeforeCompletion(snapshot, task, toObjective, config)) {
+                continue;
+            }
+            int detour = directCost >= UNREACHABLE
+                    ? toObjective + objectiveToGate
+                    : Math.max(0, toObjective + objectiveToGate - directCost);
+            int milestoneBonus = self.getTaskScore() + task.getIntValue("score") >= config.minTaskScoreBeforeDeliveryClosure
+                    ? config.taskScoreWeight * 8
+                    : 0;
+            int value = task.getIntValue("score") * Math.max(1, config.taskScoreWeight)
+                    + milestoneBonus
+                    - detour * Math.max(0, config.objectiveDetourPenalty)
+                    - Math.max(0, toObjective);
+            best = better(best, positive(nodeId, value));
+        }
+        return best;
+    }
+
+    private boolean isBacktrackingTask(GameSnapshot snapshot, PlayerState self, String taskNodeId,
+                                       String fallback, L5StrategyConfig config) {
+        String currentNodeId = self == null ? null : self.getCurrentNodeId();
+        if (currentNodeId == null
+                || taskNodeId == null
+                || currentNodeId.equals(taskNodeId)) {
+            return false;
+        }
+        if (self.getTaskScore() >= 50 && isBehindMainLine(currentNodeId, taskNodeId)) {
+            return true;
+        }
+        if (snapshot.getRound() < Math.max(0, config.rushMinRound - 30)) {
+            return false;
+        }
+        List<String> path = routeEvaluator.weightedPath(snapshot, taskNodeId, fallback, true, true, config);
+        if (path.isEmpty()) {
+            path = routeEvaluator.weightedPath(snapshot, taskNodeId, fallback, true, false, config);
+        }
+        return path.contains(currentNodeId);
+    }
+
+    private boolean isBehindMainLine(String currentNodeId, String taskNodeId) {
+        int currentRank = mainLineRank(currentNodeId);
+        int taskRank = mainLineRank(taskNodeId);
+        return currentRank >= mainLineRank("S07") && taskRank >= 0 && taskRank < currentRank;
+    }
+
+    private int mainLineRank(String nodeId) {
+        if ("S01".equals(nodeId)) {
+            return 0;
+        }
+        if ("S02".equals(nodeId)) {
+            return 1;
+        }
+        if ("S03".equals(nodeId)) {
+            return 2;
+        }
+        if ("S04".equals(nodeId) || "S05".equals(nodeId)) {
+            return 3;
+        }
+        if ("S07".equals(nodeId)) {
+            return 4;
+        }
+        if ("S09".equals(nodeId)) {
+            return 5;
+        }
+        if ("S10".equals(nodeId)) {
+            return 6;
+        }
+        if ("S11".equals(nodeId)) {
+            return 7;
+        }
+        if ("S12".equals(nodeId)) {
+            return 8;
+        }
+        if ("S13".equals(nodeId)) {
+            return 9;
+        }
+        if ("S14".equals(nodeId)) {
+            return 10;
+        }
+        if ("S15".equals(nodeId)) {
+            return 11;
+        }
+        return -1;
     }
 
     private Candidate bestResourceTarget(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
@@ -123,14 +248,20 @@ class ObjectivePlanner {
                 || "ICE_BOX".equals(resourceType));
     }
 
-    private boolean willExpireBeforeArrival(GameSnapshot snapshot, JSONObject task, int travelCost,
-                                            L5StrategyConfig config) {
+    private boolean willExpireBeforeCompletion(GameSnapshot snapshot, JSONObject task, int travelCost,
+                                               L5StrategyConfig config) {
         int expireRound = task.getIntValue("expireRound");
         if (expireRound <= 0) {
             return false;
         }
-        int estimatedArrivalRound = snapshot.getRound() + Math.max(1, travelCost / 10);
-        return estimatedArrivalRound + Math.max(0, config.taskExpireSafetyRounds) >= expireRound;
+        int estimatedActionRound = snapshot.getRound() + Math.max(1, travelCost) + taskActionRounds(task);
+        return estimatedActionRound + Math.max(0, config.taskExpireSafetyRounds) >= expireRound;
+    }
+
+    private int taskActionRounds(JSONObject task) {
+        int configured = task == null ? 0 : Math.max(task.getIntValue("processRound"),
+                Math.max(task.getIntValue("processRounds"), task.getIntValue("durationRounds")));
+        return Math.max(1, configured);
     }
 
     private boolean taskIsOpenForSelf(JSONObject task, PlayerState self) {
@@ -150,18 +281,12 @@ class ObjectivePlanner {
         if (processType == null || processType.trim().isEmpty()) {
             return true;
         }
-        return !processType.startsWith("WIN_")
-                && !"RUSH_VERIFY_GATE".equals(processType)
+        return !"RUSH_VERIFY_GATE".equals(processType)
                 && !"DELIVER_FRESHNESS_CHECK".equals(processType);
     }
 
     private boolean isActionableObjectiveTask(JSONObject task) {
-        return isDirectClaimTask(task) || isWindowTriggerTask(task);
-    }
-
-    private boolean isWindowTriggerTask(JSONObject task) {
-        String processType = task == null ? null : task.getString("processType");
-        return processType != null && processType.startsWith("WIN_");
+        return isDirectClaimTask(task);
     }
 
     private Candidate positive(String nodeId, int score) {

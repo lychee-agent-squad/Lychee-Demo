@@ -18,6 +18,11 @@ class RoutePlanner {
         return objectivePlanner.chooseTarget(snapshot, self, config, windowMemory);
     }
 
+    String chooseScoreTaskTarget(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                                 WindowObjectiveMemory windowMemory) {
+        return objectivePlanner.chooseScoreTaskTarget(snapshot, self, config, windowMemory);
+    }
+
     String nextHop(GameSnapshot snapshot, String fromNodeId, String targetNodeId) {
         L5StrategyConfig config = L5StrategyConfig.defaults();
         return nextHop(snapshot, fromNodeId, targetNodeId, config);

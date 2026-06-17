@@ -41,19 +41,34 @@ class MainConvoyPlanner {
             return ActionCommand.deliver();
         }
 
-        ActionCommand task = taskPlanner.planAtCurrentNode(snapshot, self, config, windowMemory);
-        if (task != null) {
-            return task;
+        boolean shouldCloseDelivery = shouldCloseDelivery(snapshot, self, config);
+        if (!shouldCloseDelivery) {
+            ActionCommand task = taskPlanner.planAtCurrentNode(snapshot, self, config, windowMemory);
+            if (task != null) {
+                return task;
+            }
         }
 
-        ActionCommand resource = resourcePlanner.plan(snapshot, self, config, windowMemory);
-        if (resource != null) {
-            return resource;
+        ActionCommand taskStartResource = resourcePlanner.claimTaskStartResourceAtCurrentNode(snapshot, self, windowMemory);
+        if (taskStartResource != null) {
+            return taskStartResource;
         }
 
         ActionCommand process = processPlanner.plan(snapshot, self, config);
         if (process != null) {
             return process;
+        }
+
+        if (shouldCloseDelivery) {
+            ActionCommand deliveryClosure = deliveryClosureAction(snapshot, self, config);
+            if (deliveryClosure != null) {
+                return deliveryClosure;
+            }
+        }
+
+        ActionCommand resource = resourcePlanner.plan(snapshot, self, config, windowMemory);
+        if (resource != null) {
+            return resource;
         }
 
         ActionCommand rush = rushPlanner.plan(snapshot, self, config);
@@ -62,7 +77,7 @@ class MainConvoyPlanner {
         }
 
         String target = routePlanner.chooseTarget(snapshot, self, config, windowMemory);
-        String nextHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), target);
+        String nextHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), target, config);
 
         ActionCommand guard = guardPlanner.plan(snapshot, self, config, nextHop);
         if (guard != null) {
@@ -76,6 +91,31 @@ class MainConvoyPlanner {
             return ActionCommand.move(nextHop);
         }
         return ActionCommand.waitAction();
+    }
+
+    private ActionCommand deliveryClosureAction(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
+        String target = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
+        String nextHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), target, config);
+        if (nextHop == null) {
+            return null;
+        }
+        if (snapshot.hasActiveEnemyGuard(nextHop)) {
+            ActionCommand guard = guardPlanner.plan(snapshot, self, config, nextHop);
+            if (guard != null) {
+                return guard;
+            }
+        }
+        if (snapshot.isObstacle(nextHop)) {
+            return ActionCommand.clear(nextHop);
+        }
+        return ActionCommand.move(nextHop);
+    }
+
+    private boolean shouldCloseDelivery(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
+        return self.isVerified()
+                || self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure
+                || snapshot.getRound() >= config.deliveryClosureRound
+                || snapshot.isRushPhase();
     }
 
     private ActionCommand continueMovingAction(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {

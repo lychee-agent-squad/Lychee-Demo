@@ -38,6 +38,7 @@ class TaskPlanner {
                         || self.getFreshness() >= item.getDoubleValue("requiredFreshness"))
                 .filter(item -> !timedOnly || item.getIntValue("expireRound") > snapshot.getRound())
                 .filter(item -> hasEnoughTime(snapshot, item, 0))
+                .filter(item -> taskStartCostReady(item, self))
                 .filter(this::isDirectClaimTask)
                 .filter(item -> windowMemory == null || !windowMemory.shouldAvoidTask(item.getString("taskId")))
                 .max(Comparator.comparingInt(item -> item.getIntValue("score")));
@@ -100,8 +101,14 @@ class TaskPlanner {
         if (expireRound <= 0) {
             return true;
         }
-        int estimatedActionRound = snapshot.getRound() + Math.max(0, travelHops) + 1;
+        int estimatedActionRound = snapshot.getRound() + Math.max(0, travelHops) + 1 + taskActionRounds(task);
         return estimatedActionRound < expireRound;
+    }
+
+    private int taskActionRounds(JSONObject task) {
+        int configured = task == null ? 0 : Math.max(task.getIntValue("processRound"),
+                Math.max(task.getIntValue("processRounds"), task.getIntValue("durationRounds")));
+        return Math.max(1, configured);
     }
 
     private boolean isDirectClaimTask(JSONObject task) {
@@ -109,17 +116,26 @@ class TaskPlanner {
         if (processType == null || processType.trim().isEmpty()) {
             return true;
         }
-        return !processType.startsWith("WIN_")
-                && !"RUSH_VERIFY_GATE".equals(processType)
+        return !"RUSH_VERIFY_GATE".equals(processType)
                 && !"DELIVER_FRESHNESS_CHECK".equals(processType);
     }
 
     private boolean isActionableObjectiveTask(JSONObject task) {
-        return isDirectClaimTask(task) || isWindowTriggerTask(task);
+        return isDirectClaimTask(task);
     }
 
-    private boolean isWindowTriggerTask(JSONObject task) {
-        String processType = task == null ? null : task.getString("processType");
-        return processType != null && processType.startsWith("WIN_");
+    private boolean taskStartCostReady(JSONObject task, PlayerState self) {
+        if (!requiresHorseResource(task)) {
+            return true;
+        }
+        return self.hasResource("FAST_HORSE") || self.hasResource("SHORT_HORSE");
+    }
+
+    private boolean requiresHorseResource(JSONObject task) {
+        if (task == null) {
+            return false;
+        }
+        return "T06".equals(task.getString("taskTemplateId"))
+                || "WIN_HORSE_WINDOW".equals(task.getString("processType"));
     }
 }
