@@ -1,0 +1,39 @@
+demoId: D14-window-duelist
+displayName: 窗口决斗型
+persona: 主动制造 RESOURCE/TASK 窗口，根据资源状态选择最优窗口牌，胜利后获取资源/任务权益
+
+focusRules:
+  - WINDOW_CONTEST
+  - WINDOW_CARD
+  - RESOURCE_WINDOW
+  - TASK_WINDOW
+  - CARD_COST
+  - WIN_BENEFIT
+
+artifactId: official-d14-window-duelist-java-client
+mainClass: com.huawei.game.demo.official.d14.D14ClientApplication
+runCommand: java -jar official-d14-window-duelist-java-client.jar --player-id=14
+
+defaultPlayerId: 14
+defaultPlayerName: demo-d14-java
+
+fallback:
+  maxFocusRounds: 80
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D15-draw-denier
+  - D16-resource-contender
+
+expectedEvents:
+  - WINDOW_CONTEST_START
+  - WINDOW_CARD_REVEAL
+  - WINDOW_CONTEST_END
+  - RESOURCE_CLAIM
+  - DELIVER_SUCCESS
+
+mustFinish: true
+knownLimitations:
+  - 窗口牌克制（文档 §4.9）：献贡/兵争各克 2 张最强；验牒/强行各只克 1 张最弱；出牌受资源持有状态约束
+  - 频繁窗口争夺会消耗 PASS_TOKEN/OFFICIAL_PERMIT 等稀缺资源，需设置上限
+  - 平局触发 RESTING（3s），多次平局后进入冷却，此 demo 不主动追求平局

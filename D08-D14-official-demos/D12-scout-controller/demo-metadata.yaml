@@ -1,0 +1,38 @@
+demoId: D12-scout-controller
+displayName: 侦查控制型
+persona: 优先侦查主线关键节点，积累探路标记，主车经过时触发处理时间减免
+
+focusRules:
+  - SQUAD_SCOUT
+  - SCOUT_MARK
+  - PROCESS_TIME_REDUCTION
+  - MARK_EXPIRY
+  - INTEL_USE
+
+artifactId: official-d12-scout-controller-java-client
+mainClass: com.huawei.game.demo.official.d12.D12ClientApplication
+runCommand: java -jar official-d12-scout-controller-java-client.jar --player-id=12
+
+defaultPlayerId: 12
+defaultPlayerName: demo-d12-java
+
+fallback:
+  maxFocusRounds: 50
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D06-task-opportunist
+  - D08-obstacle-engineer
+
+expectedEvents:
+  - SQUAD_SCOUT
+  - SCOUT_MARKER_ADD
+  - SCOUT_MARKER_APPLY
+  - VERIFY_GATE_COMPLETE
+  - DELIVER_SUCCESS
+
+mustFinish: true
+knownLimitations:
+  - 探路标记对 S14 宫门验核减时效果最显著（-3s），对其他节点收益递减
+  - INTEL 资源使用距离限制（切比雪夫距离 ≤ 15），从 S01 无法直接侦查 S14
+  - 侦查结果对主车的路线选择没有直接影响，只影响处理时间

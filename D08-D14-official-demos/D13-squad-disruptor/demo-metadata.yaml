@@ -1,0 +1,37 @@
+demoId: D13-squad-disruptor
+displayName: 小队干扰型
+persona: 综合使用 SQUAD_CLEAR/REINFORCE/WEAKEN，主车推进同时小队异步制造战术影响
+
+focusRules:
+  - SQUAD_CLEAR
+  - SQUAD_REINFORCE
+  - SQUAD_WEAKEN
+  - ASYNC_DELAY
+  - TARGET_INVALIDATION
+
+artifactId: official-d13-squad-disruptor-java-client
+mainClass: com.huawei.game.demo.official.d13.D13ClientApplication
+runCommand: java -jar official-d13-squad-disruptor-java-client.jar --player-id=13
+
+defaultPlayerId: 13
+defaultPlayerName: demo-d13-java
+
+fallback:
+  maxFocusRounds: 60
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D10-guard-builder
+  - D08-obstacle-engineer
+
+expectedEvents:
+  - SQUAD_DISPATCH
+  - SQUAD_CLEAR
+  - SQUAD_FAILED
+  - DELIVER_SUCCESS
+
+mustFinish: true
+knownLimitations:
+  - RUSH 阶段（phase=RUSH）起不能提交新小队动作，已在延迟队列中的继续落地
+  - 小队人手有限（初始 8 人），SQUAD_WEAKEN/REINFORCE 各消耗 2 人
+  - 目标状态变化（障碍已清/设卡已消）不会取消已发出的小队动作，会触发 SQUAD_FAILED

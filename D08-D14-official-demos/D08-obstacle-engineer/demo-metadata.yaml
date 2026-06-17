@@ -1,0 +1,36 @@
+demoId: D08-obstacle-engineer
+displayName: 清障工程型
+persona: 主动清理主线障碍，顺路完成 T04 清障任务，小队提前扫路
+
+focusRules:
+  - CLEAR
+  - SQUAD_CLEAR
+  - T04_OBSTACLE_TASK
+  - OBSTACLE_BLOCK
+  - OBSTACLE_RESIDUAL_TAX
+
+artifactId: official-d08-obstacle-engineer-java-client
+mainClass: com.huawei.game.demo.official.d08.D08ClientApplication
+runCommand: java -jar official-d08-obstacle-engineer-java-client.jar --player-id=8
+
+defaultPlayerId: 8
+defaultPlayerName: demo-d08-java
+
+fallback:
+  maxFocusRounds: 60
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D13-squad-disruptor
+  - D01-sprinter
+
+expectedEvents:
+  - OBSTACLE_CLEAR
+  - OBSTACLE_RESIDUAL_TAX
+  - TASK_COMPLETE
+  - DELIVER_SUCCESS
+
+mustFinish: true
+knownLimitations:
+  - 只处理主线必经障碍，不主动绕路清除对手路线的障碍
+  - T04 任务节点（S06/S08）在山路上，水路/官道路线的 D08 可能不经过
