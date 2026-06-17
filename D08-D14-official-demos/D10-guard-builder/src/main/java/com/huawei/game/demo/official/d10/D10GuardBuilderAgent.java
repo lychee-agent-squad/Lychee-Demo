@@ -32,6 +32,8 @@ public final class D10GuardBuilderAgent implements DemoAgent {
     private String lastClaimResourceKey;
     private String lastClaimTaskId;
     private int rejectBackoffUntilRound;
+    private String lastReinforceTarget;
+    private final Set<String> reinforcedNodes = new HashSet<>();
     private MapGraph graph = new MapGraph();
 
     public D10GuardBuilderAgent(int playerId) {
@@ -48,6 +50,8 @@ public final class D10GuardBuilderAgent implements DemoAgent {
         lastClaimResourceKey = null;
         lastClaimTaskId = null;
         rejectBackoffUntilRound = 0;
+        lastReinforceTarget = null;
+        reinforcedNodes.clear();
         LOG.info("D10 收到 start，已初始化路线图。playerId={}", playerId);
     }
 
@@ -175,6 +179,7 @@ public final class D10GuardBuilderAgent implements DemoAgent {
             return Optional.empty();
         }
         int extraGoodFruit = Math.min(2, Math.max(1, playerState.getIntValue("goodFruit") - 1));
+        lastReinforceTarget = currentNodeId;
         return Optional.of(RoleActionCommand.setGuard(currentNodeId, extraGoodFruit));
     }
 
@@ -259,6 +264,13 @@ public final class D10GuardBuilderAgent implements DemoAgent {
             }
         }
 
+        if (playerState.getIntValue("squadAvailable") >= 2 && hasText(lastReinforceTarget)
+                && !reinforcedNodes.contains(lastReinforceTarget)) {
+            reinforcedNodes.add(lastReinforceTarget);
+            LOG.info("D10 小队派遣 round={}, action=SQUAD_REINFORCE, target={}, reason=增援己方设卡，加固关隘",
+                    round, lastReinforceTarget);
+            return Optional.of(RoleActionCommand.squadReinforce(lastReinforceTarget));
+        }
         Optional<String> scoutTarget = nextScoutTarget(currentNodeId, weatherPenalties, playerState);
         if (scoutTarget.isPresent()) {
             locallyScoutedNodes.add(scoutTarget.get());

@@ -164,18 +164,8 @@ public final class D14WindowDuelistAgent implements DemoAgent {
 
     private Optional<RoleActionCommand> chooseSetGuard(JSONObject playerState, JSONObject inquireData,
                                                       String currentNodeId) {
-        if (playerState.getBooleanValue("verified") || !KEY_GUARD_NODES.contains(currentNodeId)) {
-            return Optional.empty();
-        }
-        if (playerState.getIntValue("guardActionPoint") <= 0 || playerState.getIntValue("goodFruit") < 2) {
-            return Optional.empty();
-        }
-        JSONObject node = nodeById(inquireData.getJSONArray("nodes"), currentNodeId).orElse(null);
-        if (hasActiveGuard(node)) {
-            return Optional.empty();
-        }
-        int extraGoodFruit = Math.min(2, Math.max(1, playerState.getIntValue("goodFruit") - 1));
-        return Optional.of(RoleActionCommand.setGuard(currentNodeId, extraGoodFruit));
+        // D14 窗口决斗型：不主动设卡（设卡是防守动作，非本 demo 侧重），把回合用于本职与稳定交付。
+        return Optional.empty();
     }
 
     private Optional<RoleActionCommand> chooseAntiGuard(JSONObject playerState, JSONObject inquireData,

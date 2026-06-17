@@ -32,6 +32,8 @@ public final class D13SquadDisruptorAgent implements DemoAgent {
     private String lastClaimResourceKey;
     private String lastClaimTaskId;
     private int rejectBackoffUntilRound;
+    private String lastReinforceTarget;
+    private final Set<String> reinforcedNodes = new HashSet<>();
     private MapGraph graph = new MapGraph();
 
     public D13SquadDisruptorAgent(int playerId) {
@@ -48,6 +50,8 @@ public final class D13SquadDisruptorAgent implements DemoAgent {
         lastClaimResourceKey = null;
         lastClaimTaskId = null;
         rejectBackoffUntilRound = 0;
+        lastReinforceTarget = null;
+        reinforcedNodes.clear();
         LOG.info("D13 收到 start，已初始化路线图。playerId={}", playerId);
     }
 
@@ -175,6 +179,7 @@ public final class D13SquadDisruptorAgent implements DemoAgent {
             return Optional.empty();
         }
         int extraGoodFruit = Math.min(2, Math.max(1, playerState.getIntValue("goodFruit") - 1));
+        lastReinforceTarget = currentNodeId;
         return Optional.of(RoleActionCommand.setGuard(currentNodeId, extraGoodFruit));
     }
 
@@ -242,13 +247,7 @@ public final class D13SquadDisruptorAgent implements DemoAgent {
         String targetNodeId = playerState.getBooleanValue("verified") ? TERMINAL_NODE_ID : VERIFY_GATE_NODE_ID;
         Set<String> weatherPenalties = weatherPenalties(inquireData.getJSONObject("weather"));
 
-        Optional<String> obstacle = firstRouteObstacle(currentNodeId, targetNodeId, inquireData, weatherPenalties);
-        if (obstacle.isPresent() && !"CLEAR".equals(mainAction.getAction())) {
-            LOG.info("D13 小队派遣 round={}, action=SQUAD_CLEAR, target={}, reason=主车队继续推进，小队提前清理必经障碍",
-                    round, obstacle.get());
-            return Optional.of(RoleActionCommand.squadClear(obstacle.get()));
-        }
-
+        // D13 侧重“干扰”：优先削弱敌方关隘、增援己方设卡，再清障，最后侦查；避免人手全被清障耗尽。
         if (playerState.getIntValue("squadAvailable") >= 2) {
             Optional<String> enemyGuard = enemyGuardOnRoute(currentNodeId, targetNodeId, inquireData, weatherPenalties,
                     playerTeam(playerState));
@@ -259,6 +258,20 @@ public final class D13SquadDisruptorAgent implements DemoAgent {
             }
         }
 
+        if (playerState.getIntValue("squadAvailable") >= 2 && hasText(lastReinforceTarget)
+                && !reinforcedNodes.contains(lastReinforceTarget)) {
+            reinforcedNodes.add(lastReinforceTarget);
+            LOG.info("D13 小队派遣 round={}, action=SQUAD_REINFORCE, target={}, reason=增援己方设卡，加固关隘",
+                    round, lastReinforceTarget);
+            return Optional.of(RoleActionCommand.squadReinforce(lastReinforceTarget));
+        }
+
+        Optional<String> obstacle = firstRouteObstacle(currentNodeId, targetNodeId, inquireData, weatherPenalties);
+        if (obstacle.isPresent() && !"CLEAR".equals(mainAction.getAction())) {
+            LOG.info("D13 小队派遣 round={}, action=SQUAD_CLEAR, target={}, reason=主车队继续推进，小队提前清理必经障碍",
+                    round, obstacle.get());
+            return Optional.of(RoleActionCommand.squadClear(obstacle.get()));
+        }
         Optional<String> scoutTarget = nextScoutTarget(currentNodeId, weatherPenalties, playerState);
         if (scoutTarget.isPresent()) {
             locallyScoutedNodes.add(scoutTarget.get());
