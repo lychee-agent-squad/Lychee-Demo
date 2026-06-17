@@ -1,0 +1,37 @@
+demoId: D09-water-trader
+displayName: 水路换运型
+persona: 走水路快线，在码头完成 BOARD/WATER_TRANSFER，暴雨时动态切回官道
+
+focusRules:
+  - PROCESS
+  - BOARD
+  - WATER_TRANSFER
+  - DOCK_CONTEST
+  - WEATHER_REROUTE
+  - HEAVY_RAIN_PENALTY
+
+artifactId: official-d09-water-trader-java-client
+mainClass: com.huawei.game.demo.official.d09.D09ClientApplication
+runCommand: java -jar official-d09-water-trader-java-client.jar --player-id=9
+
+defaultPlayerId: 9
+defaultPlayerName: demo-d09-java
+
+fallback:
+  maxFocusRounds: 80
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D03-weather-router
+  - D14-window-duelist
+
+expectedEvents:
+  - PROCESS_PROGRESS
+  - PROCESS_COMPLETE
+  - DOCK_CONTEST_WIN
+  - DELIVER_SUCCESS
+
+mustFinish: true
+knownLimitations:
+  - 暴雨切线只在 S04 到达前生效，已过 S05 则继续走完水路
+  - 码头窗口失败超过 3 次后退回官道，可能损失水路保鲜优势

@@ -1,0 +1,38 @@
+demoId: D11-breaker
+displayName: 破关强攻型
+persona: 检测对手设卡，优先 BREAK_GUARD，资源不足时 FORCED_PASS，触发 PASS 窗口后出强牌
+
+focusRules:
+  - BREAK_GUARD
+  - FORCED_PASS
+  - PASS_WINDOW
+  - BOUNTY_CLAIM
+  - RESTING_RECOVERY
+
+artifactId: official-d11-breaker-java-client
+mainClass: com.huawei.game.demo.official.d11.D11ClientApplication
+runCommand: java -jar official-d11-breaker-java-client.jar --player-id=11
+
+defaultPlayerId: 11
+defaultPlayerName: demo-d11-java
+
+fallback:
+  maxFocusRounds: 50
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D10-guard-builder
+  - D19-rush-finisher
+
+expectedEvents:
+  - GUARD_BREAK
+  - PASS_CONTEST_WIN
+  - PASS_CONTEST_DEFENDED
+  - FORCED_PASS_START
+  - BOUNTY_CLAIM
+  - DELIVER_SUCCESS
+
+mustFinish: true
+knownLimitations:
+  - 攻坚同一节点超过 3 次后改用 FORCED_PASS，避免无限耗资源
+  - 破关悬赏需要处于落后状态才能获得分值（服务端规则）
