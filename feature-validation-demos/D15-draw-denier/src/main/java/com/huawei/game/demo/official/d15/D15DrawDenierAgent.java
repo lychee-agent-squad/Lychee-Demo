@@ -583,6 +583,21 @@ public final class D15DrawDenierAgent implements DemoAgent {
         // 若资源不足，再退到可支付牌；最后 ABSTAIN，避免非法动作损害交付。
         JSONObject resources = playerState.getJSONObject("resources");
         String contestType = firstText(contest, "contestType", "type");
+        boolean tiedAfterFirstBeat = contest.getIntValue("roundIndex") >= 2
+                && contest.getIntValue("redPoint") == contest.getIntValue("bluePoint");
+        // 连续同分时换成高克制/高代价牌，避免两个同构 bot 永远复制 BING_ZHENG。
+        if (tiedAfterFirstBeat) {
+            if (playerState.getDoubleValue("freshness") >= 78.0D && playerState.getIntValue("goodFruit") > 0) {
+                return "XIAN_GONG";
+            }
+            if (resourceCount(resources, "PASS_TOKEN") > 0 || resourceCount(resources, "OFFICIAL_PERMIT") > 0) {
+                return "YAN_DIE";
+            }
+            if (resourceCount(resources, "FAST_HORSE") > 0 || resourceCount(resources, "SHORT_HORSE") > 0
+                    || hasActiveMoveBuff(playerState)) {
+                return "QIANG_XING";
+            }
+        }
         if ("GATE".equals(contestType) && playerState.getIntValue("guardActionPoint") > 0) {
             return "BING_ZHENG";
         }

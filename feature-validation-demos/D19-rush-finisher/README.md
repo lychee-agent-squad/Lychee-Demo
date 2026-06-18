@@ -16,8 +16,9 @@ D19 保留终局资源到 `RUSH_START` 后使用。RUSH 阶段会在主车队动
 
 ```text
 RUSH 前 -> 稳定推进，尽量不过度消耗好果
-RUSH 后无马类 buff 且好果足够 -> RUSH_SPEED
-已有马类 buff 或鲜度偏低 -> RUSH_PROTECT
+RUSH 后且主动作是 MOVE/WAIT -> 根据鲜度和马类 buff 提交 RUSH_SPEED / RUSH_PROTECT
+主动作是 PROCESS/CLAIM/SET_GUARD -> 跳过独立急策，避免同拍主动作冲突
+朱雀门 VERIFY_GATE -> 条件允许时把 BREAK_ORDER 绑定到验核动作
 急策被拒 -> 解除本地标记，下一帧重新判断
 ```
 

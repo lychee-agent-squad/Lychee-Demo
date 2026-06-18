@@ -1,0 +1,25 @@
+demoId: D01-sprinter
+displayName: 冲线型 baseline
+persona: 只追求尽快完成宫门验核和终点交付
+artifactId: D01-sprinter
+mainClass: com.lychee.testdemo.d01.D01SprinterClient
+runCommand: java -jar target/D01-sprinter.jar --host 127.0.0.1 --port 30000 --player-id 1101
+focusRules:
+  - MOVE
+  - PROCESS
+  - VERIFY_GATE
+  - DELIVER
+expectedEvents:
+  - MOVE_PROGRESS
+  - NODE_ENTER
+  - PROCESS_COMPLETE
+  - VERIFY_GATE_COMPLETE
+  - DELIVER_SUCCESS
+fallback:
+  maxFocusRounds: 80
+  afterFocusFailed: RETURN_TO_DELIVERY
+recommendedOpponents:
+  - D02-safe-courier
+mustFinish: true
+knownLimitations:
+  - 不主动做任务或抢资源

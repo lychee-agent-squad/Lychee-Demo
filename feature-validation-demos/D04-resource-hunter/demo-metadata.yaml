@@ -1,0 +1,28 @@
+﻿demoId: D04-resource-hunter
+displayName: Resource Hunter
+persona: Detours to visible resources, claims useful stock, and returns to delivery when resource value is gone.
+artifactId: D04-resource-hunter
+mainClass: com.lychee.testdemo.d04.D04ResourceHunterClient
+runCommand: java -jar target/D04-resource-hunter.jar --host 127.0.0.1 --port 30000 --player-id 4404
+focusRules:
+  - CLAIM_RESOURCE
+  - USE_RESOURCE
+  - OBJECT_BUSY
+  - DELIVER
+expectedEvents:
+  - MOVE_PROGRESS
+  - PROCESS_COMPLETE
+  - VERIFY_GATE_COMPLETE
+  - DELIVER_SUCCESS
+expectedErrorCodes: []
+expectedActionResults:
+  - accepted=true
+fallback:
+  maxFocusRounds: 140
+  afterFocusFailed: RETURN_TO_DELIVERY
+recommendedOpponents:
+  - D02-safe-courier
+  - D05-horse-tempo
+mustFinish: true
+knownLimitations:
+  - Keeps a delivery fallback and may skip focus behavior when risk is too high.

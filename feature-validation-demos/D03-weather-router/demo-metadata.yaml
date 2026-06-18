@@ -1,0 +1,29 @@
+demoId: D03-weather-router
+displayName: Weather Router
+persona: Replans route cost when weather changes, especially rain and mountain fog.
+artifactId: D03-weather-router
+mainClass: com.lychee.testdemo.d03.D03WeatherRouterClient
+runCommand: java -jar target/D03-weather-router.jar --host 127.0.0.1 --port 30000 --player-id 3303
+focusRules:
+  - WEATHER
+  - MOVE
+  - PROCESS
+  - VERIFY_GATE
+  - DELIVER
+expectedEvents:
+  - MOVE_PROGRESS
+  - PROCESS_COMPLETE
+  - VERIFY_GATE_COMPLETE
+  - DELIVER_SUCCESS
+expectedErrorCodes: []
+expectedActionResults:
+  - accepted=true
+fallback:
+  maxFocusRounds: 120
+  afterFocusFailed: RETURN_TO_DELIVERY
+recommendedOpponents:
+  - D02-safe-courier
+  - D05-horse-tempo
+mustFinish: true
+knownLimitations:
+  - Uses active weather from inquire frames and does not inspect future replay schedule.

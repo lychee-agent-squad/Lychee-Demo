@@ -184,8 +184,7 @@ public final class D18GatePressureAgent implements DemoAgent {
 
     private RoleActionCommand verifyGateAction(JSONObject playerState) {
         if (playerState.getIntValue("rushTacticUsedCount") <= 0
-                && playerState.getIntValue("goodFruit") >= 1
-                && playerState.getIntValue("badFruit") >= 2) {
+                && (playerState.getIntValue("goodFruit") >= 1 || playerState.getIntValue("badFruit") >= 2)) {
             return RoleActionCommand.verifyGate(VERIFY_GATE_NODE_ID).withRushTactic("BREAK_ORDER");
         }
         return RoleActionCommand.verifyGate(VERIFY_GATE_NODE_ID);
