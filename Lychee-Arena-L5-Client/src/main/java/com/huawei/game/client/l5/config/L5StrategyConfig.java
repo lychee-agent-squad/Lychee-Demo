@@ -13,6 +13,8 @@ public class L5StrategyConfig {
     public int deliveryClosureRound = 105;
     public int hardDeliveryClosureRound = 420;
     public int minTaskScoreBeforeDeliveryClosure = 90;
+    public int strongTaskScoreClosureThreshold = 80;
+    public int strongTaskScoreClosureRound = 300;
     public double iceBoxFreshnessThreshold = 82.0D;
     public double rushProtectFreshnessThreshold = 76.0D;
     public double rushSpeedFreshnessFloor = 78.0D;

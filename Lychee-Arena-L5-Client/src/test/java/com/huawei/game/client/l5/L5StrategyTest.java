@@ -161,6 +161,49 @@ class L5StrategyTest {
     }
 
     @Test
+    void l5ClaimsHorseResourceBeforeOrdinaryTaskWhenHorseWindowTaskIsAlsoCurrent() {
+        GameSnapshot snapshot = snapshotAt("S07", false, false, null, self -> {
+            JSONObject resources = new JSONObject();
+            resources.put("PASS_TOKEN", 1);
+            self.put("resources", resources);
+        });
+        JSONObject node = new JSONObject();
+        node.put("nodeId", "S07");
+        JSONObject stock = new JSONObject();
+        stock.put("FAST_HORSE", 1);
+        node.put("resourceStock", stock);
+        snapshot.getNodes().put("S07", node);
+        JSONObject stationTask = new JSONObject();
+        stationTask.put("taskId", "TASK_STATION_S07");
+        stationTask.put("taskTemplateId", "T02");
+        stationTask.put("nodeId", "S07");
+        stationTask.put("processType", "STATION_PROCESS");
+        stationTask.put("active", true);
+        stationTask.put("completed", false);
+        stationTask.put("failed", false);
+        stationTask.put("score", 25);
+        stationTask.put("expireRound", 221);
+        snapshot.getTasks().add(stationTask);
+        JSONObject horseTask = new JSONObject();
+        horseTask.put("taskId", "TASK_HORSE_S07");
+        horseTask.put("taskTemplateId", "T06");
+        horseTask.put("nodeId", "S07");
+        horseTask.put("processType", "CLAIM_TASK");
+        horseTask.put("active", true);
+        horseTask.put("completed", false);
+        horseTask.put("failed", false);
+        horseTask.put("score", 30);
+        horseTask.put("expireRound", 320);
+        snapshot.getTasks().add(horseTask);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getResourceType()).isEqualTo("FAST_HORSE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+    }
+
+    @Test
     void usesIntelResourceOnHighValueTargetBeforeMoving() {
         GameSnapshot snapshot = snapshotAt("S01", false, false, null, self -> {
             JSONObject resources = new JSONObject();
@@ -297,7 +340,7 @@ class L5StrategyTest {
     }
 
     @Test
-    void l5CountersBlueDefaultResourceWindowWithFreshTributeCard() {
+    void l5UsesPassTokenToBreakS07FastHorseResourceWindowTie() {
         GameSnapshot snapshot = snapshotAt("S07", false, false, null, self -> {
             JSONObject resources = new JSONObject();
             resources.put("PASS_TOKEN", 1);
@@ -332,6 +375,39 @@ class L5StrategyTest {
         assertThat(actions).anySatisfy(item -> {
             JSONObject roleAction = (JSONObject) item;
             assertThat(roleAction.getString("action")).isEqualTo("WINDOW_CARD");
+            assertThat(roleAction.getString("card")).isEqualTo("YAN_DIE");
+        });
+    }
+
+    @Test
+    void l5RedKeepsFreshTributeWhenBlueLikelyUsesFreshTributeCounter() {
+        GameSnapshot snapshot = snapshotAt("S03", false, false, null, self -> {
+            self.put("teamId", "RED");
+            self.put("guardActionPoint", 1);
+            self.put("freshness", 95.0D);
+            self.put("goodFruit", 90);
+        });
+        JSONArray contests = new JSONArray();
+        JSONObject contest = activeContest("C_TASK_COUNTER", "TASK", "S03");
+        contest.put("taskId", "T_001");
+        contest.put("redPlayerId", 2002);
+        contest.put("bluePlayerId", 1001);
+        contest.put("roundIndex", 3);
+        contests.add(contest);
+        snapshot.updateInquire(inquireAt("S03", false, false, null, self -> {
+            self.put("teamId", "RED");
+            self.put("guardActionPoint", 1);
+            self.put("freshness", 95.0D);
+            self.put("goodFruit", 90);
+        }, contests, null));
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+        JSONArray actions = action.toGameActions(snapshot.getMatchId(), 2002, snapshot.getRound()).getJSONArray("actions");
+
+        assertThat(actions).anySatisfy(item -> {
+            JSONObject roleAction = (JSONObject) item;
+            assertThat(roleAction.getString("action")).isEqualTo("WINDOW_CARD");
+            assertThat(roleAction.getString("contestId")).isEqualTo("C_TASK_COUNTER");
             assertThat(roleAction.getString("card")).isEqualTo("XIAN_GONG");
         });
     }
@@ -599,6 +675,51 @@ class L5StrategyTest {
     }
 
     @Test
+    void retriesOpeningKeyTaskAfterOneDrawToPreventOpponentFreeScore() {
+        L5Strategy strategy = new L5Strategy();
+        GameSnapshot snapshot = snapshotAt("S03", false, false, null);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "TASK_SINGLE_DRAW");
+        task.put("nodeId", "S03");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 25);
+        snapshot.getTasks().add(task);
+        snapshot.updateInquire(inquireWithEvents(windowDrawEvent(
+                "EV_DRAW_SINGLE", "TASK", "S03", "TASK_SINGLE_DRAW", null)));
+
+        ActionCommand action = strategy.decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("TASK_SINGLE_DRAW");
+    }
+
+    @Test
+    void keepsContestingLateTaskAfterOneDrawToDenyOpponentScore() {
+        L5Strategy strategy = new L5Strategy();
+        GameSnapshot snapshot = snapshotAt("S13", false, false, null);
+        snapshot.setRound(446);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "TASK_LATE_DRAW");
+        task.put("nodeId", "S13");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 25);
+        task.put("expireRound", 520);
+        snapshot.getTasks().add(task);
+        snapshot.updateInquire(inquireWithEvents(windowDrawEvent(
+                "EV_DRAW_LATE", "TASK", "S13", "TASK_LATE_DRAW", null)));
+        snapshot.setRound(446);
+
+        ActionCommand action = strategy.decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("TASK_LATE_DRAW");
+    }
+
+    @Test
     void l5DoesNotDetourForResourceAfterDrawRetryLimitWouldTrigger() {
         L5Strategy strategy = new L5Strategy();
         GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
@@ -670,6 +791,46 @@ class L5StrategyTest {
             JSONObject roleAction = (JSONObject) item;
             assertThat(roleAction.getString("action")).isEqualTo("SQUAD_CLEAR");
             assertThat(roleAction.getString("targetNodeId")).isEqualTo("S06");
+        });
+    }
+
+    @Test
+    void scoutsS07BeforeHorseTaskWindowInsteadOfRepeatingRemoteClearRace() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
+                edge("S03", "S07", 54, "ROAD"),
+                edge("S07", "S09", 46, "ROAD"),
+                edge("S09", "S14", 80, "ROAD")),
+                "S03", false, false, null, self -> {
+                    self.put("squadAvailable", 2);
+                    self.put("taskScore", 0);
+                });
+        snapshot.setRound(125);
+        JSONObject node = new JSONObject();
+        node.put("nodeId", "S07");
+        JSONObject stock = new JSONObject();
+        stock.put("FAST_HORSE", 1);
+        node.put("resourceStock", stock);
+        snapshot.getNodes().put("S07", node);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "TASK_HORSE_S07");
+        task.put("taskTemplateId", "T06");
+        task.put("nodeId", "S07");
+        task.put("processType", "CLAIM_TASK");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 30);
+        task.put("expireRound", 320);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+        JSONArray actions = action.toGameActions(snapshot.getMatchId(), 2002, snapshot.getRound())
+                .getJSONArray("actions");
+
+        assertThat(actions).anySatisfy(item -> {
+            JSONObject roleAction = (JSONObject) item;
+            assertThat(roleAction.getString("action")).isEqualTo("SQUAD_SCOUT");
+            assertThat(roleAction.getString("targetNodeId")).isEqualTo("S07");
         });
     }
 
@@ -1038,6 +1199,535 @@ class L5StrategyTest {
     }
 
     @Test
+    void l5ClaimsPassTokenBeforeMovingToReachableHorseWindowTask() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S03", "S07", "S14"),
+                "S03", false, false, null, self -> self.put("taskScore", 25));
+        snapshot.setRound(108);
+        JSONObject currentNode = new JSONObject();
+        currentNode.put("nodeId", "S03");
+        JSONObject stock = new JSONObject();
+        stock.put("PASS_TOKEN", 1);
+        currentNode.put("resourceStock", stock);
+        snapshot.getNodes().put("S03", currentNode);
+        JSONObject horseTask = new JSONObject();
+        horseTask.put("taskId", "TASK_HORSE_WINDOW_S07");
+        horseTask.put("taskTemplateId", "T06");
+        horseTask.put("nodeId", "S07");
+        horseTask.put("processType", "WIN_HORSE_WINDOW");
+        horseTask.put("active", true);
+        horseTask.put("completed", false);
+        horseTask.put("failed", false);
+        horseTask.put("score", 30);
+        horseTask.put("expireRound", 320);
+        snapshot.getTasks().add(horseTask);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S03");
+        assertThat(action.getResourceType()).isEqualTo("PASS_TOKEN");
+    }
+
+    @Test
+    void l5ChallengesOpeningS03TaskInsteadOfDetouringForIceBox() {
+        GameSnapshot snapshot = new GameSnapshot(2002);
+        snapshot.updateStart(startWithEdges("S03", "S07", "S14"));
+        snapshot.updateInquire(inquireAt("S03", false, false, null, self -> {
+            self.put("taskScore", 0);
+            self.put("teamId", "RED");
+        }, new JSONArray(), "S03"));
+        snapshot.setRound(99);
+        JSONObject currentNode = new JSONObject();
+        currentNode.put("nodeId", "S03");
+        JSONObject stock = new JSONObject();
+        stock.put("ICE_BOX", 1);
+        stock.put("PASS_TOKEN", 1);
+        currentNode.put("resourceStock", stock);
+        snapshot.getNodes().put("S03", currentNode);
+        JSONObject openingTask = new JSONObject();
+        openingTask.put("taskId", "TASK_OPENING_PASS_S03");
+        openingTask.put("taskTemplateId", "T01");
+        openingTask.put("nodeId", "S03");
+        openingTask.put("processType", "PASS_NODE");
+        openingTask.put("active", true);
+        openingTask.put("completed", false);
+        openingTask.put("failed", false);
+        openingTask.put("score", 25);
+        openingTask.put("expireRound", 221);
+        snapshot.getTasks().add(openingTask);
+        JSONObject horseTask = new JSONObject();
+        horseTask.put("taskId", "TASK_EARLY_HORSE_S07");
+        horseTask.put("taskTemplateId", "T06");
+        horseTask.put("nodeId", "S07");
+        horseTask.put("processType", "WIN_HORSE_WINDOW");
+        horseTask.put("active", true);
+        horseTask.put("completed", false);
+        horseTask.put("failed", false);
+        horseTask.put("score", 30);
+        horseTask.put("expireRound", 320);
+        snapshot.getTasks().add(horseTask);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("TASK_OPENING_PASS_S03");
+    }
+
+    @Test
+    void l5ClaimsOpeningS03TaskBeforeS07HorseTaskBecomesVisible() {
+        GameSnapshot snapshot = new GameSnapshot(2002);
+        snapshot.updateStart(startWithEdges("S03", "S07", "S14"));
+        snapshot.updateInquire(inquireAt("S03", false, false, null, self -> {
+            self.put("taskScore", 0);
+            self.put("teamId", "RED");
+        }, new JSONArray(), "S03"));
+        snapshot.setRound(99);
+        JSONObject currentNode = new JSONObject();
+        currentNode.put("nodeId", "S03");
+        JSONObject stock = new JSONObject();
+        stock.put("ICE_BOX", 1);
+        stock.put("PASS_TOKEN", 1);
+        currentNode.put("resourceStock", stock);
+        snapshot.getNodes().put("S03", currentNode);
+        JSONObject openingTask = new JSONObject();
+        openingTask.put("taskId", "TASK_OPENING_PASS_S03");
+        openingTask.put("taskTemplateId", "T01");
+        openingTask.put("nodeId", "S03");
+        openingTask.put("processType", "PASS_NODE");
+        openingTask.put("active", true);
+        openingTask.put("completed", false);
+        openingTask.put("failed", false);
+        openingTask.put("score", 25);
+        openingTask.put("expireRound", 221);
+        snapshot.getTasks().add(openingTask);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("TASK_OPENING_PASS_S03");
+    }
+
+    @Test
+    void l5RushesEarlyS07HorseTaskInsteadOfStoppingForPassTokenWhenScoreless() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S03", "S07", "S14"),
+                "S03", false, false, null, self -> self.put("taskScore", 0));
+        snapshot.setRound(106);
+        JSONObject currentNode = new JSONObject();
+        currentNode.put("nodeId", "S03");
+        JSONObject stock = new JSONObject();
+        stock.put("PASS_TOKEN", 1);
+        currentNode.put("resourceStock", stock);
+        snapshot.getNodes().put("S03", currentNode);
+        JSONObject horseTask = new JSONObject();
+        horseTask.put("taskId", "TASK_EARLY_HORSE_S07");
+        horseTask.put("taskTemplateId", "T06");
+        horseTask.put("nodeId", "S07");
+        horseTask.put("processType", "WIN_HORSE_WINDOW");
+        horseTask.put("active", true);
+        horseTask.put("completed", false);
+        horseTask.put("failed", false);
+        horseTask.put("score", 30);
+        horseTask.put("expireRound", 320);
+        snapshot.getTasks().add(horseTask);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+    }
+
+    @Test
+    void l5TakesHorseResourceAtS07InsteadOfSettingGuardWhenAheadOfOpponent() {
+        GameSnapshot snapshot = new GameSnapshot(2002);
+        snapshot.updateStart(startWithEdges("S03", "S07", "S09", "S14"));
+        snapshot.updateInquire(inquireAt("S07", false, false, null, self -> {
+            self.put("taskScore", 0);
+            self.put("teamId", "RED");
+            self.put("goodFruit", 96);
+            self.put("guardActionPoint", 4);
+        }, new JSONArray(), "S03"));
+        snapshot.setRound(174);
+        JSONObject currentNode = new JSONObject();
+        currentNode.put("nodeId", "S07");
+        JSONObject stock = new JSONObject();
+        stock.put("FAST_HORSE", 1);
+        currentNode.put("resourceStock", stock);
+        snapshot.getNodes().put("S07", currentNode);
+        JSONObject horseTask = new JSONObject();
+        horseTask.put("taskId", "TASK_HORSE_S07");
+        horseTask.put("taskTemplateId", "T06");
+        horseTask.put("nodeId", "S07");
+        horseTask.put("processType", "CLAIM_TASK");
+        horseTask.put("active", true);
+        horseTask.put("completed", false);
+        horseTask.put("failed", false);
+        horseTask.put("score", 30);
+        horseTask.put("expireRound", 320);
+        snapshot.getTasks().add(horseTask);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+        assertThat(action.getResourceType()).isEqualTo("FAST_HORSE");
+    }
+
+    @Test
+    void l5KeepsCurrentS07StationTaskAfterHorseTaskInsteadOfRacingAway() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S07", "S09", "S11", "S14"),
+                "S07", false, false, null, self -> self.put("taskScore", 30));
+        snapshot.setRound(184);
+        JSONObject stationTask = new JSONObject();
+        stationTask.put("taskId", "TASK_OLD_STATION_S07");
+        stationTask.put("taskTemplateId", "T02");
+        stationTask.put("nodeId", "S07");
+        stationTask.put("processType", "STATION_PROCESS");
+        stationTask.put("active", true);
+        stationTask.put("completed", false);
+        stationTask.put("failed", false);
+        stationTask.put("score", 25);
+        stationTask.put("expireRound", 221);
+        snapshot.getTasks().add(stationTask);
+        JSONObject passTask = new JSONObject();
+        passTask.put("taskId", "TASK_MAINLINE_S11");
+        passTask.put("taskTemplateId", "T01");
+        passTask.put("nodeId", "S11");
+        passTask.put("processType", "PASS_NODE");
+        passTask.put("active", true);
+        passTask.put("completed", false);
+        passTask.put("failed", false);
+        passTask.put("score", 25);
+        passTask.put("expireRound", 420);
+        snapshot.getTasks().add(passTask);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("TASK_OLD_STATION_S07");
+    }
+
+    @Test
+    void l5KeepsCurrentS07StationTaskBeforeExpectedS11Refresh() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S07", "S09", "S11", "S14"),
+                "S07", false, false, null, self -> self.put("taskScore", 30));
+        snapshot.setRound(184);
+        JSONObject stationTask = new JSONObject();
+        stationTask.put("taskId", "TASK_VISIBLE_OLD_STATION_S07");
+        stationTask.put("taskTemplateId", "T02");
+        stationTask.put("nodeId", "S07");
+        stationTask.put("processType", "STATION_PROCESS");
+        stationTask.put("active", true);
+        stationTask.put("completed", false);
+        stationTask.put("failed", false);
+        stationTask.put("score", 25);
+        stationTask.put("expireRound", 221);
+        snapshot.getTasks().add(stationTask);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("TASK_VISIBLE_OLD_STATION_S07");
+    }
+
+    @Test
+    void l5ClaimsOfficialPermitBeforeMovingToReachableTaskContest() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S09", "S11", "S14"),
+                "S09", false, false, null, self -> self.put("taskScore", 55));
+        snapshot.setRound(255);
+        JSONObject currentNode = new JSONObject();
+        currentNode.put("nodeId", "S09");
+        JSONObject stock = new JSONObject();
+        stock.put("FAST_HORSE", 1);
+        stock.put("OFFICIAL_PERMIT", 1);
+        currentNode.put("resourceStock", stock);
+        snapshot.getNodes().put("S09", currentNode);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "TASK_S11_WINDOW");
+        task.put("taskTemplateId", "T01");
+        task.put("nodeId", "S11");
+        task.put("processType", "PASS_NODE");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 25);
+        task.put("expireRound", 420);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+        assertThat(action.getResourceType()).isEqualTo("OFFICIAL_PERMIT");
+    }
+
+    @Test
+    void l5MovesToReachableTaskAfterHoldingWindowPermitInsteadOfClaimingExtraSpeedResource() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S09", "S10", "S11", "S14"),
+                "S09", false, false, null, self -> {
+                    self.put("taskScore", 55);
+                    JSONObject resources = new JSONObject();
+                    resources.put("OFFICIAL_PERMIT", 1);
+                    self.put("resources", resources);
+                });
+        snapshot.setRound(256);
+        JSONObject currentNode = new JSONObject();
+        currentNode.put("nodeId", "S09");
+        JSONObject stock = new JSONObject();
+        stock.put("FAST_HORSE", 1);
+        currentNode.put("resourceStock", stock);
+        snapshot.getNodes().put("S09", currentNode);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "TASK_S11_WINDOW");
+        task.put("taskTemplateId", "T01");
+        task.put("nodeId", "S11");
+        task.put("processType", "PASS_NODE");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 25);
+        task.put("expireRound", 420);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S10");
+    }
+
+    @Test
+    void l5TurnsToSafeDockTaskWhenOpponentIsCloserToMainlineTask() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
+                edge("S09", "S10", 40, "ROAD"),
+                edge("S10", "S11", 36, "ROAD"),
+                edge("S11", "S12", 20, "ROAD"),
+                edge("S12", "S13", 25, "ROAD"),
+                edge("S13", "S14", 18, "ROAD"),
+                edge("S05", "S09", 48, "WATER")),
+                "S09", false, false, null, self -> {
+                    self.put("taskScore", 30);
+                    JSONObject resources = new JSONObject();
+                    resources.put("OFFICIAL_PERMIT", 1);
+                    self.put("resources", resources);
+                });
+        snapshot.updateInquire(inquireAt("S09", false, false, null, self -> {
+            self.put("taskScore", 30);
+            JSONObject resources = new JSONObject();
+            resources.put("OFFICIAL_PERMIT", 1);
+            self.put("resources", resources);
+        }, new JSONArray(), "S10"));
+        snapshot.setRound(260);
+        JSONObject dockTask = new JSONObject();
+        dockTask.put("taskId", "TASK_SAFE_DOCK");
+        dockTask.put("taskTemplateId", "T08");
+        dockTask.put("nodeId", "S05");
+        dockTask.put("processType", "CLAIM_TASK");
+        dockTask.put("active", true);
+        dockTask.put("completed", false);
+        dockTask.put("failed", false);
+        dockTask.put("score", 30);
+        dockTask.put("expireRound", 420);
+        snapshot.getTasks().add(dockTask);
+        JSONObject passTask = new JSONObject();
+        passTask.put("taskId", "TASK_MAINLINE_PASS");
+        passTask.put("taskTemplateId", "T01");
+        passTask.put("nodeId", "S11");
+        passTask.put("processType", "PASS_NODE");
+        passTask.put("active", true);
+        passTask.put("completed", false);
+        passTask.put("failed", false);
+        passTask.put("score", 25);
+        passTask.put("expireRound", 420);
+        snapshot.getTasks().add(passTask);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S05");
+    }
+
+    @Test
+    void l5ClaimsFastHorseBeforeSafeDockDetourInsteadOfPermit() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
+                edge("S09", "S10", 40, "ROAD"),
+                edge("S10", "S11", 36, "ROAD"),
+                edge("S11", "S12", 20, "ROAD"),
+                edge("S12", "S13", 25, "ROAD"),
+                edge("S13", "S14", 18, "ROAD"),
+                edge("S05", "S09", 48, "WATER")),
+                "S09", false, false, null, self -> self.put("taskScore", 30));
+        snapshot.updateInquire(inquireAt("S09", false, false, null,
+                self -> self.put("taskScore", 30), new JSONArray(), null));
+        snapshot.setRound(254);
+        JSONObject node = new JSONObject();
+        node.put("nodeId", "S09");
+        JSONObject stock = new JSONObject();
+        stock.put("FAST_HORSE", 1);
+        stock.put("OFFICIAL_PERMIT", 1);
+        node.put("resourceStock", stock);
+        snapshot.getNodes().put("S09", node);
+        JSONObject dockTask = new JSONObject();
+        dockTask.put("taskId", "TASK_SAFE_DOCK");
+        dockTask.put("taskTemplateId", "T08");
+        dockTask.put("nodeId", "S05");
+        dockTask.put("processType", "CLAIM_TASK");
+        dockTask.put("active", true);
+        dockTask.put("completed", false);
+        dockTask.put("failed", false);
+        dockTask.put("score", 30);
+        dockTask.put("expireRound", 420);
+        snapshot.getTasks().add(dockTask);
+        JSONObject passTask = new JSONObject();
+        passTask.put("taskId", "TASK_MAINLINE_PASS");
+        passTask.put("taskTemplateId", "T01");
+        passTask.put("nodeId", "S11");
+        passTask.put("processType", "PASS_NODE");
+        passTask.put("active", true);
+        passTask.put("completed", false);
+        passTask.put("failed", false);
+        passTask.put("score", 25);
+        passTask.put("expireRound", 420);
+        snapshot.getTasks().add(passTask);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+        assertThat(action.getResourceType()).isEqualTo("FAST_HORSE");
+    }
+
+    @Test
+    void l5UsesSpeedAdvantageToRaceMainlineTaskInsteadOfDockDetour() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
+                edge("S09", "S10", 40, "ROAD"),
+                edge("S10", "S11", 36, "ROAD"),
+                edge("S11", "S12", 20, "ROAD"),
+                edge("S12", "S13", 25, "ROAD"),
+                edge("S13", "S14", 18, "ROAD"),
+                edge("S05", "S09", 48, "WATER")),
+                "S09", false, false, null, self -> {
+                    self.put("taskScore", 30);
+                    JSONArray buffs = new JSONArray();
+                    JSONObject buff = new JSONObject();
+                    buff.put("type", "FAST_HORSE");
+                    buffs.add(buff);
+                    self.put("buffs", buffs);
+                });
+        snapshot.updateInquire(inquireAt("S09", false, false, null, self -> {
+            self.put("taskScore", 30);
+            JSONArray buffs = new JSONArray();
+            JSONObject buff = new JSONObject();
+            buff.put("type", "FAST_HORSE");
+            buffs.add(buff);
+            self.put("buffs", buffs);
+        }, new JSONArray(), "S10"));
+        snapshot.setRound(256);
+        JSONObject currentNode = new JSONObject();
+        currentNode.put("nodeId", "S09");
+        JSONObject stock = new JSONObject();
+        stock.put("OFFICIAL_PERMIT", 1);
+        currentNode.put("resourceStock", stock);
+        snapshot.getNodes().put("S09", currentNode);
+        JSONObject dockTask = new JSONObject();
+        dockTask.put("taskId", "TASK_SAFE_DOCK");
+        dockTask.put("taskTemplateId", "T08");
+        dockTask.put("nodeId", "S05");
+        dockTask.put("processType", "CLAIM_TASK");
+        dockTask.put("active", true);
+        dockTask.put("completed", false);
+        dockTask.put("failed", false);
+        dockTask.put("score", 30);
+        dockTask.put("expireRound", 420);
+        snapshot.getTasks().add(dockTask);
+        JSONObject passTask = new JSONObject();
+        passTask.put("taskId", "TASK_MAINLINE_PASS");
+        passTask.put("taskTemplateId", "T01");
+        passTask.put("nodeId", "S11");
+        passTask.put("processType", "PASS_NODE");
+        passTask.put("active", true);
+        passTask.put("completed", false);
+        passTask.put("failed", false);
+        passTask.put("score", 25);
+        passTask.put("expireRound", 420);
+        snapshot.getTasks().add(passTask);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S10");
+    }
+
+    @Test
+    void l5DoesNotBacktrackFromS10ToS09ForLateTaskBelowMilestone() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
+                edge("S09", "S10", 40, "ROAD"),
+                edge("S10", "S11", 36, "ROAD"),
+                edge("S11", "S12", 20, "ROAD"),
+                edge("S12", "S13", 25, "ROAD"),
+                edge("S13", "S14", 18, "ROAD")),
+                "S10", false, false, null, self -> self.put("taskScore", 30));
+        snapshot.setRound(300);
+        JSONObject lateBackTask = new JSONObject();
+        lateBackTask.put("taskId", "TASK_LATE_BACK_S09");
+        lateBackTask.put("taskTemplateId", "T02");
+        lateBackTask.put("nodeId", "S09");
+        lateBackTask.put("processType", "STATION_PROCESS");
+        lateBackTask.put("active", true);
+        lateBackTask.put("completed", false);
+        lateBackTask.put("failed", false);
+        lateBackTask.put("score", 25);
+        lateBackTask.put("expireRound", 520);
+        snapshot.getTasks().add(lateBackTask);
+        JSONObject passTask = new JSONObject();
+        passTask.put("taskId", "TASK_MAINLINE_S11");
+        passTask.put("taskTemplateId", "T01");
+        passTask.put("nodeId", "S11");
+        passTask.put("processType", "PASS_NODE");
+        passTask.put("active", true);
+        passTask.put("completed", false);
+        passTask.put("failed", false);
+        passTask.put("score", 25);
+        passTask.put("expireRound", 420);
+        snapshot.getTasks().add(passTask);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S11");
+    }
+
+    @Test
+    void l5ClosesToGateAfterStrongTaskScoreInsteadOfChasingLastFivePoints() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
+                edge("S05", "S07", 46, "BRANCH"),
+                edge("S05", "S09", 48, "WATER"),
+                edge("S07", "S09", 46, "ROAD"),
+                edge("S09", "S10", 40, "ROAD"),
+                edge("S10", "S11", 36, "ROAD"),
+                edge("S11", "S12", 20, "ROAD"),
+                edge("S12", "S13", 25, "ROAD"),
+                edge("S13", "S14", 18, "ROAD"),
+                edge("S14", "S15", 10, "ROAD")),
+                "S05", false, false, null, self -> self.put("taskScore", 85));
+        snapshot.setRound(318);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "TASK_LAST_FIVE");
+        task.put("taskTemplateId", "T02");
+        task.put("nodeId", "S07");
+        task.put("processType", "STATION_PROCESS");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 25);
+        task.put("expireRound", 480);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+    }
+
+    @Test
     void l5KeepsHorseResourceForReachableHorseTaskInsteadOfUsingItAsSpeedBuff() {
         GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S03", "S04", "S14", "S15"),
                 "S03", false, false, null, self -> {
@@ -1076,6 +1766,38 @@ class L5StrategyTest {
                 edge("S09", "S11", 72, "BRANCH")),
                 "S09", false, false, null);
         snapshot.setRound(430);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S10");
+    }
+
+    @Test
+    void skipsS09HorseWhenS11TaskRaceWouldBeLostByResourceStop() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
+                edge("S09", "S10", 40, "ROAD"),
+                edge("S10", "S11", 36, "ROAD"),
+                edge("S11", "S14", 60, "ROAD")),
+                "S09", false, false, null, self -> self.put("taskScore", 30));
+        snapshot.updateInquire(inquireAt("S09", false, false, null, self -> self.put("taskScore", 30),
+                new JSONArray(), "S10"));
+        JSONObject node = new JSONObject();
+        node.put("nodeId", "S09");
+        JSONObject stock = new JSONObject();
+        stock.put("FAST_HORSE", 1);
+        node.put("resourceStock", stock);
+        snapshot.getNodes().put("S09", node);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "T_006");
+        task.put("taskTemplateId", "T01");
+        task.put("nodeId", "S11");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 25);
+        task.put("expireRound", 420);
+        snapshot.getTasks().add(task);
 
         ActionCommand action = new L5Strategy().decide(snapshot);
 
@@ -1129,6 +1851,28 @@ class L5StrategyTest {
         ActionCommand action = new L5Strategy().decide(snapshot);
 
         assertThat(action.getAction()).isEqualTo("RUSH_PROTECT");
+    }
+
+    @Test
+    void usesRushSpeedBeforeClosureMoveWhenHighTaskScoreStillNeedsGate() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithEdges("S09", "S10", "S11", "S12", "S13", "S14", "S15"),
+                "S09", false, false, null, self -> {
+                    self.put("taskScore", 85);
+                    self.put("freshness", 72.0D);
+                    self.put("goodFruit", 90);
+                    self.put("rushTacticUsedCount", 0);
+                });
+        snapshot.setRound(430);
+        snapshot.updateInquire(inquireAt("S09", false, false, null, self -> {
+            self.put("taskScore", 85);
+            self.put("freshness", 72.0D);
+            self.put("goodFruit", 90);
+            self.put("rushTacticUsedCount", 0);
+        }, new JSONArray(), null, "RUSH"));
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("RUSH_SPEED");
     }
 
     @Test

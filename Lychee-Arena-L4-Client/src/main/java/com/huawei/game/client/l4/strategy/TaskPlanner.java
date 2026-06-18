@@ -13,10 +13,20 @@ import java.util.Optional;
 class TaskPlanner {
     ActionCommand planAtCurrentNode(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
                                     WindowObjectiveMemory windowMemory) {
+        return planAtCurrentNode(snapshot, self, config, windowMemory, false);
+    }
+
+    ActionCommand planTimedAtCurrentNode(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                                         WindowObjectiveMemory windowMemory) {
+        return planAtCurrentNode(snapshot, self, config, windowMemory, true);
+    }
+
+    private ActionCommand planAtCurrentNode(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                                            WindowObjectiveMemory windowMemory, boolean timedOnly) {
         if (config.terminalNodeId.equals(self.getCurrentNodeId())) {
             return null;
         }
-        if (opponentIsAtSameNode(snapshot, self)) {
+        if (opponentIsBusyAtSameNode(snapshot, self)) {
             return null;
         }
         Optional<JSONObject> task = snapshot.getTasks()
@@ -29,6 +39,7 @@ class TaskPlanner {
                         || item.getIntValue("ownerPlayerId") == self.getPlayerId())
                 .filter(item -> item.getDoubleValue("requiredFreshness") <= 0.0D
                         || self.getFreshness() >= item.getDoubleValue("requiredFreshness"))
+                .filter(item -> !timedOnly || item.getIntValue("expireRound") > snapshot.getRound())
                 .filter(item -> hasEnoughTime(snapshot, item, 0))
                 .filter(item -> taskStartCostReady(item, self))
                 .filter(this::isDirectClaimTask)
@@ -194,10 +205,11 @@ class TaskPlanner {
                 || "WIN_HORSE_WINDOW".equals(task.getString("processType"));
     }
 
-    private boolean opponentIsAtSameNode(GameSnapshot snapshot, PlayerState self) {
+    private boolean opponentIsBusyAtSameNode(GameSnapshot snapshot, PlayerState self) {
         PlayerState opponent = snapshot.getOpponent();
         return opponent != null
                 && self.getCurrentNodeId() != null
-                && self.getCurrentNodeId().equals(opponent.getCurrentNodeId());
+                && self.getCurrentNodeId().equals(opponent.getCurrentNodeId())
+                && opponent.isBusy();
     }
 }

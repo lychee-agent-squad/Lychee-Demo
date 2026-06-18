@@ -43,6 +43,7 @@ class ResourcePlanner {
     }
 
     ActionCommand claimSpeedResourceAtCurrentNode(GameSnapshot snapshot, PlayerState self,
+                                                  L5StrategyConfig config,
                                                   WindowObjectiveMemory windowMemory) {
         JSONObject node = snapshot.node(self.getCurrentNodeId());
         JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
@@ -50,6 +51,12 @@ class ResourcePlanner {
                 || self.hasAnyBuff("FAST_HORSE", "SHORT_HORSE", "RUSH_SPEED")
                 || self.hasResource("FAST_HORSE")
                 || self.hasResource("SHORT_HORSE")) {
+            return null;
+        }
+        if (hasWindowCostResource(self) && hasReachableWindowTask(snapshot, self, config)) {
+            return null;
+        }
+        if (shouldSkipSpeedResourceForMainlineTaskRace(snapshot, self, config)) {
             return null;
         }
         if (stock.getIntValue("FAST_HORSE") > 0
@@ -130,6 +137,175 @@ class ResourcePlanner {
         return null;
     }
 
+    ActionCommand claimWindowCostResourceForUpcomingContest(GameSnapshot snapshot, PlayerState self,
+                                                            L5StrategyConfig config,
+                                                            WindowObjectiveMemory windowMemory) {
+        if (hasWindowCostResource(self)
+                || self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure
+                || snapshot.getRound() >= config.hardDeliveryClosureRound) {
+            return null;
+        }
+        String currentNodeId = self.getCurrentNodeId();
+        if (windowMemory != null
+                && windowMemory.hasResourceDrawAtNode(currentNodeId)
+                && hasUrgentReachableTask(snapshot, self)) {
+            return null;
+        }
+        if (shouldRushEarlyS07HorseTask(snapshot, self)) {
+            return null;
+        }
+        if (!hasReachableWindowTask(snapshot, self, config)) {
+            return null;
+        }
+        JSONObject node = snapshot.node(currentNodeId);
+        JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
+        if (stock == null || stock.isEmpty()) {
+            return null;
+        }
+        if (shouldSkipPermitForMainlineSpeedRace(snapshot, self)) {
+            return null;
+        }
+        if (shouldPreferSpeedForDockDetour(snapshot, self, stock)) {
+            return null;
+        }
+        if (stock.getIntValue("PASS_TOKEN") > 0
+                && (windowMemory == null || !windowMemory.shouldAvoidResource(currentNodeId, "PASS_TOKEN"))) {
+            return ActionCommand.claimResource(currentNodeId, "PASS_TOKEN");
+        }
+        if (stock.getIntValue("OFFICIAL_PERMIT") > 0
+                && (windowMemory == null || !windowMemory.shouldAvoidResource(currentNodeId, "OFFICIAL_PERMIT"))) {
+            return ActionCommand.claimResource(currentNodeId, "OFFICIAL_PERMIT");
+        }
+        return null;
+    }
+
+    private boolean shouldRushEarlyS07HorseTask(GameSnapshot snapshot, PlayerState self) {
+        if (!"S03".equals(self.getCurrentNodeId())
+                || self.getTaskScore() > 0
+                || snapshot.getRound() < 100
+                || snapshot.getRound() > 130) {
+            return false;
+        }
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !"S07".equals(task.getString("nodeId"))
+                    || !"T06".equals(task.getString("taskTemplateId"))
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")
+                    || !task.getBooleanValue("active")) {
+                continue;
+            }
+            return snapshot.hopDistance(self.getCurrentNodeId(), "S07") != Integer.MAX_VALUE;
+        }
+        return false;
+    }
+
+    private boolean shouldSkipPermitForMainlineSpeedRace(GameSnapshot snapshot, PlayerState self) {
+        if (!"S09".equals(self.getCurrentNodeId())
+                || self.getTaskScore() < 30
+                || self.getTaskScore() >= 60
+                || (!self.hasResource("FAST_HORSE")
+                && !self.hasResource("SHORT_HORSE")
+                && !self.hasAnyBuff("FAST_HORSE", "SHORT_HORSE", "RUSH_SPEED"))) {
+            return false;
+        }
+        return hasOpenTaskAtNode(snapshot, "S11");
+    }
+
+    private boolean shouldPreferSpeedForDockDetour(GameSnapshot snapshot, PlayerState self, JSONObject stock) {
+        if (!"S09".equals(self.getCurrentNodeId())
+                || self.getTaskScore() < 30
+                || self.getTaskScore() >= 60
+                || stock.getIntValue("FAST_HORSE") <= 0
+                || self.hasResource("FAST_HORSE")
+                || self.hasAnyBuff("FAST_HORSE", "SHORT_HORSE", "RUSH_SPEED")) {
+            return false;
+        }
+        return hasOpenDockTaskAtS05(snapshot);
+    }
+
+    private boolean hasOpenTaskAtNode(GameSnapshot snapshot, String nodeId) {
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !nodeId.equals(task.getString("nodeId"))
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")
+                    || !task.getBooleanValue("active")) {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private boolean hasOpenDockTaskAtS05(GameSnapshot snapshot) {
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !"S05".equals(task.getString("nodeId"))
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")
+                    || !task.getBooleanValue("active")) {
+                continue;
+            }
+            if ("T08".equals(task.getString("taskTemplateId"))
+                    || "WIN_DOCK_WINDOW".equals(task.getString("processType"))
+                    || "CLAIM_TASK".equals(task.getString("processType"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasWindowCostResource(PlayerState self) {
+        return self.hasResource("PASS_TOKEN") || self.hasResource("OFFICIAL_PERMIT");
+    }
+
+    private boolean hasReachableWindowTask(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
+        for (JSONObject task : snapshot.getTasks()) {
+            if (!isReachableOpenTaskForWindowPreparation(snapshot, self, task)) {
+                continue;
+            }
+            int distance = snapshot.hopDistance(self.getCurrentNodeId(), task.getString("nodeId"));
+            int expireRound = task.getIntValue("expireRound");
+            int estimatedActionRound = snapshot.getRound() + Math.max(0, distance) + 1 + taskActionRounds(task);
+            if (expireRound <= 0
+                    || estimatedActionRound + Math.max(0, config.taskExpireSafetyRounds) < expireRound) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isReachableOpenTaskForWindowPreparation(GameSnapshot snapshot, PlayerState self, JSONObject task) {
+        if (task == null
+                || !task.getBooleanValue("active")
+                || task.getBooleanValue("completed")
+                || task.getBooleanValue("failed")
+                || task.getIntValue("score") < 20
+                || self.getCurrentNodeId().equals(task.getString("nodeId"))
+                || (task.getIntValue("ownerPlayerId") != 0
+                && task.getIntValue("ownerPlayerId") != self.getPlayerId())) {
+            return false;
+        }
+        String nodeId = task.getString("nodeId");
+        if (nodeId == null || snapshot.hopDistance(self.getCurrentNodeId(), nodeId) == Integer.MAX_VALUE) {
+            return false;
+        }
+        JSONObject node = snapshot.node(nodeId);
+        return node == null || node.getBooleanValue("canWindow") || isLikelyWindowTask(task);
+    }
+
+    private boolean isLikelyWindowTask(JSONObject task) {
+        String templateId = task.getString("taskTemplateId");
+        String processType = task.getString("processType");
+        return "T06".equals(templateId)
+                || "WIN_HORSE_WINDOW".equals(processType)
+                || "WIN_DOCK_WINDOW".equals(processType)
+                || "PASS_NODE".equals(processType)
+                || "STATION_PROCESS".equals(processType)
+                || "CLAIM_TASK".equals(processType);
+    }
+
     private String chooseIntelTarget(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
         JSONObject bestTask = null;
         for (JSONObject task : snapshot.getTasks()) {
@@ -205,6 +381,9 @@ class ResourcePlanner {
             if (shouldSkipLowValueResourceForTaskScore(snapshot, self, config, resourceType)) {
                 continue;
             }
+            if (isSpeedResource(resourceType) && shouldSkipSpeedResourceForMainlineTaskRace(snapshot, self, config)) {
+                continue;
+            }
             if (shouldPreserveHorseForWindowTask(snapshot, self, resourceType)) {
                 continue;
             }
@@ -256,6 +435,30 @@ class ResourcePlanner {
             }
         }
         return false;
+    }
+
+    private boolean shouldSkipSpeedResourceForMainlineTaskRace(GameSnapshot snapshot, PlayerState self,
+                                                               L5StrategyConfig config) {
+        if (!"S09".equals(self.getCurrentNodeId())
+                || self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure
+                || !hasOpenTaskAtNode(snapshot, "S11")) {
+            return false;
+        }
+        PlayerState opponent = snapshot.getOpponent();
+        if (opponent == null || opponent.isDelivered() || opponent.isRetired()) {
+            return false;
+        }
+        String opponentNode = opponent.getCurrentNodeId();
+        String opponentNext = opponent.getNextNodeId();
+        return "S09".equals(opponentNode)
+                || "S10".equals(opponentNode)
+                || "S11".equals(opponentNode)
+                || "S10".equals(opponentNext)
+                || "S11".equals(opponentNext);
+    }
+
+    private boolean isSpeedResource(String resourceType) {
+        return "FAST_HORSE".equals(resourceType) || "SHORT_HORSE".equals(resourceType);
     }
 
     private boolean shouldPreserveHorseForWindowTask(GameSnapshot snapshot, PlayerState self, String resourceType) {

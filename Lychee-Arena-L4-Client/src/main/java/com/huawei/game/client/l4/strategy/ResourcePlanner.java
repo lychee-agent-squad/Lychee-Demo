@@ -13,6 +13,14 @@ class ResourcePlanner {
 
     ActionCommand plan(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
                        WindowObjectiveMemory windowMemory) {
+        ActionCommand heldResource = planHeldResource(snapshot, self, config);
+        if (heldResource != null) {
+            return heldResource;
+        }
+        return claimBestResourceAtCurrentNode(snapshot, self, config, windowMemory);
+    }
+
+    ActionCommand planHeldResource(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
         if (self.hasResource("ICE_BOX") && self.getFreshness() < config.iceBoxFreshnessThreshold) {
             return ActionCommand.useResource("ICE_BOX");
         }
@@ -25,12 +33,38 @@ class ResourcePlanner {
             }
         }
         if (self.hasResource("INTEL")) {
+            if (self.getTaskScore() < config.minTaskScoreBeforeDeliveryClosure
+                    && snapshot.getRound() < config.hardDeliveryClosureRound
+                    && hasReachableOpenTask(snapshot, self)) {
+                return null;
+            }
             String target = chooseIntelTarget(snapshot, self, config);
             if (target != null) {
                 return ActionCommand.useResource("INTEL", target);
             }
         }
-        return claimBestResourceAtCurrentNode(snapshot, self, config, windowMemory);
+        return null;
+    }
+
+    ActionCommand claimSpeedResourceAtCurrentNode(GameSnapshot snapshot, PlayerState self,
+                                                  WindowObjectiveMemory windowMemory) {
+        JSONObject node = snapshot.node(self.getCurrentNodeId());
+        JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
+        if (stock == null || stock.isEmpty()
+                || self.hasAnyBuff("FAST_HORSE", "SHORT_HORSE", "RUSH_SPEED")
+                || self.hasResource("FAST_HORSE")
+                || self.hasResource("SHORT_HORSE")) {
+            return null;
+        }
+        if (stock.getIntValue("FAST_HORSE") > 0
+                && (windowMemory == null || !windowMemory.shouldAvoidResource(self.getCurrentNodeId(), "FAST_HORSE"))) {
+            return ActionCommand.claimResource(self.getCurrentNodeId(), "FAST_HORSE");
+        }
+        if (stock.getIntValue("SHORT_HORSE") > 0
+                && (windowMemory == null || !windowMemory.shouldAvoidResource(self.getCurrentNodeId(), "SHORT_HORSE"))) {
+            return ActionCommand.claimResource(self.getCurrentNodeId(), "SHORT_HORSE");
+        }
+        return null;
     }
 
     ActionCommand claimTaskStartResourceAtCurrentNode(GameSnapshot snapshot, PlayerState self,
@@ -135,6 +169,9 @@ class ResourcePlanner {
             if (stock.getIntValue(resourceType) <= 0) {
                 continue;
             }
+            if (shouldSkipLowTempoResource(snapshot, self, config, windowMemory, resourceType)) {
+                continue;
+            }
             if (windowMemory != null && windowMemory.shouldAvoidResource(self.getCurrentNodeId(), resourceType)) {
                 continue;
             }
@@ -147,6 +184,26 @@ class ResourcePlanner {
             return ActionCommand.claimResource(self.getCurrentNodeId(), resourceType);
         }
         return null;
+    }
+
+    private boolean shouldSkipLowTempoResource(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                                               WindowObjectiveMemory windowMemory, String resourceType) {
+        if (!"ICE_BOX".equals(resourceType) && !"INTEL".equals(resourceType) && !"BOAT_RIGHT".equals(resourceType)) {
+            return false;
+        }
+        if (self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure) {
+            return false;
+        }
+        if (snapshot.getRound() >= 140) {
+            return true;
+        }
+        if (windowMemory != null
+                && (windowMemory.hasResourceDrawAtNode(self.getCurrentNodeId())
+                || windowMemory.hasResolvedResourceAtNode(self.getCurrentNodeId()))
+                && snapshot.getRound() >= 100) {
+            return true;
+        }
+        return snapshot.getRound() < config.hardDeliveryClosureRound && hasUrgentReachableTask(snapshot, self);
     }
 
     private boolean hasUrgentReachableTask(GameSnapshot snapshot, PlayerState self) {

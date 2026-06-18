@@ -10,8 +10,9 @@ public class L4StrategyConfig {
     public String gateNodeId = "S14";
     public String terminalNodeId = "S15";
     public int rushMinRound = 390;
-    public int deliveryClosureRound = 360;
-    public int minTaskScoreBeforeDeliveryClosure = 50;
+    public int deliveryClosureRound = 150;
+    public int hardDeliveryClosureRound = 420;
+    public int minTaskScoreBeforeDeliveryClosure = 90;
     public List<String> preferredDeliveryRoute = new ArrayList<>(Arrays.asList(
             "S01", "S02", "S03", "S07", "S09", "S10", "S11", "S12", "S13", "S14", "S15"));
     public double iceBoxFreshnessThreshold = 82.0D;
@@ -19,6 +20,13 @@ public class L4StrategyConfig {
     public double rushSpeedFreshnessFloor = 78.0D;
     public int guardExtraGoodFruit = 2;
     public int maxTaskDetourHops = 3;
+    public int maxObjectiveDetourCost = 145;
+    public int objectiveDetourPenalty = 2;
+    public int taskScoreWeight = 30;
+    public int taskExpireSafetyRounds = 4;
+    public int obstacleRoutePenalty = 60;
+    public int enemyGuardRoutePenalty = 45;
+    public Map<String, Integer> resourceValue = defaultResourceValue();
     public List<String> resourcePriority = new ArrayList<>(Arrays.asList(
             "FAST_HORSE", "ICE_BOX", "SHORT_HORSE", "PASS_TOKEN", "OFFICIAL_PERMIT", "INTEL", "BOAT_RIGHT"));
     public List<String> strategicGuardNodes = new ArrayList<>(Arrays.asList("S03", "S10", "S11", "S13"));
@@ -27,6 +35,7 @@ public class L4StrategyConfig {
     public List<String> dockProcessTypes = new ArrayList<>(Arrays.asList("BOARD", "WATER_TRANSFER"));
     public List<String> normalProcessTypes = new ArrayList<>(Arrays.asList("TRANSFER", "PASS_TRANSFER", "PALACE_TRANSFER"));
     public List<String> highValueContestTypes = new ArrayList<>(Arrays.asList("GATE", "PASS", "DOCK", "TASK"));
+    public Map<String, Integer> routeTypeCostPercent = defaultRouteTypeCostPercent();
     public Map<String, List<String>> windowCardsByContestType = defaultWindowCards();
 
     public static L4StrategyConfig defaults() {
@@ -54,5 +63,26 @@ public class L4StrategyConfig {
         cards.put("OBSTACLE", Arrays.asList("BING_ZHENG", "XIAN_GONG", "YAN_DIE", "QIANG_XING"));
         cards.put("DEFAULT", Arrays.asList("BING_ZHENG", "YAN_DIE", "XIAN_GONG", "QIANG_XING"));
         return cards;
+    }
+
+    private static Map<String, Integer> defaultRouteTypeCostPercent() {
+        Map<String, Integer> costs = new LinkedHashMap<>();
+        costs.put("ROAD", 135);
+        costs.put("BRANCH", 160);
+        costs.put("WATER", 120);
+        costs.put("MOUNTAIN", 187);
+        return costs;
+    }
+
+    private static Map<String, Integer> defaultResourceValue() {
+        Map<String, Integer> values = new LinkedHashMap<>();
+        values.put("FAST_HORSE", 98);
+        values.put("SHORT_HORSE", 66);
+        values.put("ICE_BOX", 55);
+        values.put("PASS_TOKEN", 48);
+        values.put("OFFICIAL_PERMIT", 42);
+        values.put("BOAT_RIGHT", 30);
+        values.put("INTEL", 18);
+        return values;
     }
 }

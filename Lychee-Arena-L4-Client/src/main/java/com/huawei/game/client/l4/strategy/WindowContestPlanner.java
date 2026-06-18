@@ -54,6 +54,10 @@ class WindowContestPlanner {
 
     private String chooseAffordableCard(JSONObject contest, PlayerState self, L4StrategyConfig config,
                                         WindowObjectiveMemory windowMemory) {
+        String counter = chooseCounterCard(contest, self, config);
+        if (counter != null) {
+            return counter;
+        }
         List<String> cards = config.cardsFor(contest.getString("contestType"));
         int offset = rotatedOffset(contest, self, cards.size(), windowMemory);
         for (int i = 0; i < cards.size(); i++) {
@@ -63,6 +67,93 @@ class WindowContestPlanner {
             }
         }
         return null;
+    }
+
+    private String chooseCounterCard(JSONObject contest, PlayerState self, L4StrategyConfig config) {
+        if ("RED".equals(self.getTeamId())) {
+            return chooseCounterCardAgainstExpectedBlue(contest, self, config);
+        }
+        if ("BLUE".equals(self.getTeamId())) {
+            return chooseCounterCardAgainstExpectedRed(contest, self, config);
+        }
+        return null;
+    }
+
+    private String chooseCounterCardAgainstExpectedBlue(JSONObject contest, PlayerState self, L4StrategyConfig config) {
+        List<String> blueCards = config.cardsFor(contest.getString("contestType"));
+        if (blueCards.isEmpty()) {
+            return null;
+        }
+        int blueOffset = Math.floorMod(Math.max(1, contest.getIntValue("roundIndex")), blueCards.size());
+        String expectedBlueCard = blueCards.get(blueOffset);
+        for (String counter : countersFor(expectedBlueCard)) {
+            if (canPay(counter, self)) {
+                return counter;
+            }
+        }
+        return null;
+    }
+
+    private String chooseCounterCardAgainstExpectedRed(JSONObject contest, PlayerState self, L4StrategyConfig config) {
+        String expectedRedCard = predictRedCardAgainstBlue(contest, config);
+        if (expectedRedCard == null) {
+            return null;
+        }
+        for (String counter : countersFor(expectedRedCard)) {
+            if (canPay(counter, self)) {
+                return counter;
+            }
+        }
+        // 蓝方如果暂时没有反制牌，至少用同类可支付牌止损，避免被红方预测模型稳定拿分。
+        if ("XIAN_GONG".equals(expectedRedCard) && canPay("XIAN_GONG", self)) {
+            return "XIAN_GONG";
+        }
+        if ("BING_ZHENG".equals(expectedRedCard) && canPay("BING_ZHENG", self)) {
+            return "BING_ZHENG";
+        }
+        return null;
+    }
+
+    private String predictRedCardAgainstBlue(JSONObject contest, L4StrategyConfig config) {
+        List<String> cards = config.cardsFor(contest.getString("contestType"));
+        if (cards.isEmpty()) {
+            return null;
+        }
+        int roundIndex = Math.max(1, contest.getIntValue("roundIndex"));
+        String expectedBlueCard = cards.get(Math.floorMod(roundIndex, cards.size()));
+        for (String counter : countersFor(expectedBlueCard)) {
+            if (isCommonlyAffordable(counter)) {
+                return counter;
+            }
+        }
+        int redOffset = Math.floorMod(roundIndex - 1, cards.size());
+        for (int i = 0; i < cards.size(); i++) {
+            String card = cards.get((redOffset + i) % cards.size());
+            if (isCommonlyAffordable(card)) {
+                return card;
+            }
+        }
+        return null;
+    }
+
+    private boolean isCommonlyAffordable(String card) {
+        return "XIAN_GONG".equals(card) || "BING_ZHENG".equals(card);
+    }
+
+    private String[] countersFor(String card) {
+        if ("BING_ZHENG".equals(card)) {
+            return new String[]{"XIAN_GONG"};
+        }
+        if ("XIAN_GONG".equals(card)) {
+            return new String[]{"QIANG_XING", "YAN_DIE"};
+        }
+        if ("QIANG_XING".equals(card)) {
+            return new String[]{"YAN_DIE", "BING_ZHENG"};
+        }
+        if ("YAN_DIE".equals(card)) {
+            return new String[]{"BING_ZHENG"};
+        }
+        return new String[0];
     }
 
     private int rotatedOffset(JSONObject contest, PlayerState self, int cardCount, WindowObjectiveMemory windowMemory) {

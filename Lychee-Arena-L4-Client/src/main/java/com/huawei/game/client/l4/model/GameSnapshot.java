@@ -318,6 +318,10 @@ public class GameSnapshot {
         return neighbors;
     }
 
+    public List<EdgeInfo> edgesFrom(String nodeId) {
+        return graph.getOrDefault(nodeId, Collections.emptyList());
+    }
+
     public String getMatchId() {
         return matchId;
     }

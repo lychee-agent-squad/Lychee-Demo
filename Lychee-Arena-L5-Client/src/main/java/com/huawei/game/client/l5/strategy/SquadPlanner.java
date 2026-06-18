@@ -20,6 +20,10 @@ class SquadPlanner {
         if (clear != null) {
             return clear;
         }
+        ActionCommand scout = scoutUpcomingS07HorseTask(snapshot, self);
+        if (scout != null) {
+            return scout;
+        }
         if (self.getSquadAvailable() >= 2) {
             ActionCommand weaken = weakenEnemyGuard(snapshot, self, config);
             if (weaken != null) {
@@ -38,6 +42,45 @@ class SquadPlanner {
             }
         }
         return null;
+    }
+
+    private ActionCommand scoutUpcomingS07HorseTask(GameSnapshot snapshot, PlayerState self) {
+        if (self.getSquadAvailable() <= 0
+                || snapshot.getRound() < 90
+                || snapshot.getRound() > 180
+                || dispatchedTargets.contains("SCOUT:S07")
+                || !isApproachingS07(self.getCurrentNodeId())
+                || !hasS07HorseRaceObjective(snapshot)) {
+            return null;
+        }
+        dispatchedTargets.add("SCOUT:S07");
+        return ActionCommand.squadScout("S07");
+    }
+
+    private boolean isApproachingS07(String nodeId) {
+        return "S02".equals(nodeId) || "S03".equals(nodeId) || "S07".equals(nodeId);
+    }
+
+    private boolean hasS07HorseRaceObjective(GameSnapshot snapshot) {
+        JSONObject node = snapshot.node("S07");
+        JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
+        if (stock != null && stock.getIntValue("FAST_HORSE") > 0) {
+            return true;
+        }
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !"S07".equals(task.getString("nodeId"))
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")
+                    || !task.getBooleanValue("active")) {
+                continue;
+            }
+            if ("T06".equals(task.getString("taskTemplateId"))
+                    || "CLAIM_TASK".equals(task.getString("processType"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private ActionCommand remoteClear(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {

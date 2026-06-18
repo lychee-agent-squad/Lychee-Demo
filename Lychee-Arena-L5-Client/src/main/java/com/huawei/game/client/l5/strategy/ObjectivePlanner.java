@@ -74,7 +74,8 @@ class ObjectivePlanner {
                 continue;
             }
             int value = task.getIntValue("score") * Math.max(1, config.taskScoreWeight)
-                    - detour * Math.max(0, config.objectiveDetourPenalty);
+                    - detour * Math.max(0, config.objectiveDetourPenalty)
+                    - opponentRacePenalty(snapshot, self, task, nodeId, toObjective, config);
             best = better(best, positive(nodeId, value));
         }
         return best;
@@ -122,10 +123,73 @@ class ObjectivePlanner {
             int value = task.getIntValue("score") * Math.max(1, config.taskScoreWeight)
                     + milestoneBonus
                     - detour * Math.max(0, config.objectiveDetourPenalty)
-                    - Math.max(0, toObjective);
+                    - Math.max(0, toObjective)
+                    - opponentRacePenalty(snapshot, self, task, nodeId, toObjective, config);
             best = better(best, positive(nodeId, value));
         }
         return best;
+    }
+
+    private int opponentRacePenalty(GameSnapshot snapshot, PlayerState self, JSONObject task,
+                                    String taskNodeId, int selfCost, L5StrategyConfig config) {
+        PlayerState opponent = snapshot.getOpponent();
+        if (opponent == null
+                || self == null
+                || task == null
+                || taskNodeId == null
+                || self.getTaskScore() < 30
+                || opponent.isDelivered()
+                || opponent.isRetired()
+                || task.getIntValue("ownerPlayerId") != 0) {
+            return 0;
+        }
+        int opponentCost = opponentCostToTask(snapshot, opponent, taskNodeId, config);
+        if (opponentCost >= UNREACHABLE) {
+            return 0;
+        }
+        if (hasMainlineRaceSpeedAdvantage(snapshot, self, taskNodeId)) {
+            return 0;
+        }
+        int raceGap = selfCost - opponentCost;
+        if (raceGap > 0) {
+            return raceGap * Math.max(2, config.objectiveDetourPenalty + 1)
+                    + task.getIntValue("score") * Math.max(1, config.taskScoreWeight) / 3;
+        }
+        if (raceGap == 0 && isMainLineContestNode(taskNodeId)) {
+            return task.getIntValue("score") * Math.max(1, config.taskScoreWeight) / 4;
+        }
+        return 0;
+    }
+
+    private boolean hasMainlineRaceSpeedAdvantage(GameSnapshot snapshot, PlayerState self, String taskNodeId) {
+        if (!"S09".equals(self.getCurrentNodeId()) || !"S11".equals(taskNodeId)) {
+            return false;
+        }
+        if (self.hasResource("FAST_HORSE")
+                || self.hasResource("SHORT_HORSE")
+                || self.hasAnyBuff("FAST_HORSE", "SHORT_HORSE", "RUSH_SPEED")) {
+            return true;
+        }
+        JSONObject node = snapshot.node(self.getCurrentNodeId());
+        JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
+        return stock != null && stock.getIntValue("FAST_HORSE") > 0;
+    }
+
+    private int opponentCostToTask(GameSnapshot snapshot, PlayerState opponent,
+                                   String taskNodeId, L5StrategyConfig config) {
+        int currentCost = routeEvaluator.weightedCost(snapshot, opponent.getCurrentNodeId(), taskNodeId,
+                true, true, config);
+        String nextNodeId = opponent.getNextNodeId();
+        if (nextNodeId == null || nextNodeId.trim().isEmpty()) {
+            return currentCost;
+        }
+        int nextCost = routeEvaluator.weightedCost(snapshot, nextNodeId, taskNodeId, true, true, config);
+        return Math.min(currentCost, nextCost);
+    }
+
+    private boolean isMainLineContestNode(String nodeId) {
+        int rank = mainLineRank(nodeId);
+        return rank >= mainLineRank("S07") && rank <= mainLineRank("S13");
     }
 
     private boolean isBacktrackingTask(GameSnapshot snapshot, PlayerState self, String taskNodeId,
@@ -135,6 +199,9 @@ class ObjectivePlanner {
                 || taskNodeId == null
                 || currentNodeId.equals(taskNodeId)) {
             return false;
+        }
+        if (isBehindMainLine(currentNodeId, taskNodeId) && mainLineRank(currentNodeId) >= mainLineRank("S10")) {
+            return true;
         }
         if (self.getTaskScore() >= 50 && isBehindMainLine(currentNodeId, taskNodeId)) {
             return true;

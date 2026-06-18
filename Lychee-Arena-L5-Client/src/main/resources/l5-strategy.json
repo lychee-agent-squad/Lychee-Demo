@@ -5,6 +5,8 @@
   "deliveryClosureRound": 105,
   "hardDeliveryClosureRound": 420,
   "minTaskScoreBeforeDeliveryClosure": 90,
+  "strongTaskScoreClosureThreshold": 80,
+  "strongTaskScoreClosureRound": 300,
   "iceBoxFreshnessThreshold": 82.0,
   "rushProtectFreshnessThreshold": 76.0,
   "rushSpeedFreshnessFloor": 78.0,

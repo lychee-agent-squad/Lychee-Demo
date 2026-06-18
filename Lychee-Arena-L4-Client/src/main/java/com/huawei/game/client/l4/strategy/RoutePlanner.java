@@ -8,6 +8,8 @@ import java.util.List;
 
 class RoutePlanner {
     private final TaskPlanner taskPlanner;
+    private final RouteEvaluator routeEvaluator = new RouteEvaluator();
+    private final ObjectivePlanner objectivePlanner = new ObjectivePlanner(routeEvaluator);
 
     RoutePlanner(TaskPlanner taskPlanner) {
         this.taskPlanner = taskPlanner;
@@ -19,7 +21,12 @@ class RoutePlanner {
             return config.terminalNodeId;
         }
         String taskTarget = taskPlanner.bestDetourTarget(snapshot, self, config, windowMemory);
-        return taskTarget == null ? config.gateNodeId : taskTarget;
+        return taskTarget == null ? objectivePlanner.chooseTarget(snapshot, self, config, windowMemory) : taskTarget;
+    }
+
+    String chooseScoreTaskTarget(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                                 WindowObjectiveMemory windowMemory) {
+        return objectivePlanner.chooseScoreTaskTarget(snapshot, self, config, windowMemory);
     }
 
     String nextHop(GameSnapshot snapshot, String fromNodeId, String targetNodeId, L4StrategyConfig config) {
@@ -27,15 +34,15 @@ class RoutePlanner {
         if (preferredDeliveryHop != null) {
             return preferredDeliveryHop;
         }
-        List<String> path = snapshot.path(fromNodeId, targetNodeId, true, true);
+        List<String> path = routeEvaluator.weightedPath(snapshot, fromNodeId, targetNodeId, true, true, config);
         if (path.size() > 1) {
             return path.get(1);
         }
-        path = snapshot.path(fromNodeId, targetNodeId, true, false);
+        path = routeEvaluator.weightedPath(snapshot, fromNodeId, targetNodeId, true, false, config);
         if (path.size() > 1) {
             return path.get(1);
         }
-        path = snapshot.path(fromNodeId, targetNodeId, false, false);
+        path = routeEvaluator.weightedPath(snapshot, fromNodeId, targetNodeId, false, false, config);
         if (path.size() > 1) {
             return path.get(1);
         }

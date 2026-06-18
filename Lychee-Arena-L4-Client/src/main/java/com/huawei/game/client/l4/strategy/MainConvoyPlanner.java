@@ -6,6 +6,8 @@ import com.huawei.game.client.l4.model.GameSnapshot;
 import com.huawei.game.client.l4.model.PlayerState;
 
 class MainConvoyPlanner {
+    private static final int DELIVERY_CLOSURE_HOP_LIMIT = 2;
+
     private final ResourcePlanner resourcePlanner;
     private final TaskPlanner taskPlanner;
     private final ProcessPlanner processPlanner;
@@ -35,18 +37,24 @@ class MainConvoyPlanner {
             return continueMovingAction(snapshot, self, config);
         }
         if (config.gateNodeId.equals(self.getCurrentNodeId()) && !self.isVerified()) {
+            ActionCommand scoreTaskRoute = routeForMoreTaskScore(snapshot, self, config, windowMemory);
+            if (scoreTaskRoute != null) {
+                return scoreTaskRoute;
+            }
             return gateVerifyAction(snapshot, self, config);
         }
         if (config.terminalNodeId.equals(self.getCurrentNodeId()) && self.isVerified()) {
             return ActionCommand.deliver();
         }
 
-        boolean shouldCloseDelivery = shouldCloseDelivery(snapshot, self, config);
-        if (!shouldCloseDelivery) {
-            ActionCommand task = taskPlanner.planAtCurrentNode(snapshot, self, config, windowMemory);
-            if (task != null) {
-                return task;
-            }
+        ActionCommand timedTask = taskPlanner.planTimedAtCurrentNode(snapshot, self, config, windowMemory);
+        if (timedTask != null) {
+            return timedTask;
+        }
+
+        ActionCommand task = taskPlanner.planAtCurrentNode(snapshot, self, config, windowMemory);
+        if (task != null) {
+            return task;
         }
 
         ActionCommand taskStartResource = resourcePlanner.claimTaskStartResourceAtCurrentNode(snapshot, self, windowMemory);
@@ -59,11 +67,24 @@ class MainConvoyPlanner {
             return process;
         }
 
-        if (shouldCloseDelivery) {
-            ActionCommand deliveryClosure = deliveryClosureAction(snapshot, self, config);
-            if (deliveryClosure != null) {
-                return deliveryClosure;
-            }
+        ActionCommand heldResource = resourcePlanner.planHeldResource(snapshot, self, config);
+        if (heldResource != null) {
+            return heldResource;
+        }
+
+        ActionCommand scoreTaskRoute = routeForMoreTaskScore(snapshot, self, config, windowMemory);
+        if (scoreTaskRoute != null) {
+            return scoreTaskRoute;
+        }
+
+        ActionCommand speedResource = resourcePlanner.claimSpeedResourceAtCurrentNode(snapshot, self, windowMemory);
+        if (speedResource != null) {
+            return speedResource;
+        }
+
+        ActionCommand deliveryClosure = deliveryClosureAction(snapshot, self, config, windowMemory);
+        if (deliveryClosure != null) {
+            return deliveryClosure;
         }
 
         ActionCommand resource = resourcePlanner.plan(snapshot, self, config, windowMemory);
@@ -93,7 +114,11 @@ class MainConvoyPlanner {
         return ActionCommand.waitAction();
     }
 
-    private ActionCommand deliveryClosureAction(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
+    private ActionCommand deliveryClosureAction(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                                                WindowObjectiveMemory windowMemory) {
+        if (!shouldCloseDeliveryLoop(snapshot, self, config, windowMemory)) {
+            return null;
+        }
         String target = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
         String nextHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), target, config);
         if (nextHop == null) {
@@ -111,11 +136,48 @@ class MainConvoyPlanner {
         return ActionCommand.move(nextHop);
     }
 
-    private boolean shouldCloseDelivery(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
-        return self.isVerified()
-                || self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure
-                || snapshot.getRound() >= config.deliveryClosureRound
-                || snapshot.isRushPhase();
+    private boolean shouldCloseDeliveryLoop(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                                            WindowObjectiveMemory windowMemory) {
+        if (!shouldStartDeliveryClosure(snapshot, self, config, windowMemory)) {
+            return false;
+        }
+        String target = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
+        int distance = snapshot.hopDistance(self.getCurrentNodeId(), target);
+        return distance > 0 && distance <= DELIVERY_CLOSURE_HOP_LIMIT;
+    }
+
+    private boolean shouldStartDeliveryClosure(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                                               WindowObjectiveMemory windowMemory) {
+        if (self.isVerified() || snapshot.getRound() >= config.hardDeliveryClosureRound) {
+            return true;
+        }
+        if (shouldDelayFinishForTaskScore(snapshot, self, config, windowMemory)) {
+            return false;
+        }
+        return snapshot.isRushPhase() || snapshot.getRound() >= config.deliveryClosureRound;
+    }
+
+    private boolean shouldDelayFinishForTaskScore(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                                                  WindowObjectiveMemory windowMemory) {
+        return self.getTaskScore() < config.minTaskScoreBeforeDeliveryClosure
+                && snapshot.getRound() < config.hardDeliveryClosureRound
+                && routePlanner.chooseScoreTaskTarget(snapshot, self, config, windowMemory) != null;
+    }
+
+    private ActionCommand routeForMoreTaskScore(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                                                WindowObjectiveMemory windowMemory) {
+        if (!shouldDelayFinishForTaskScore(snapshot, self, config, windowMemory)) {
+            return null;
+        }
+        String target = routePlanner.chooseScoreTaskTarget(snapshot, self, config, windowMemory);
+        String nextHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), target, config);
+        if (nextHop == null) {
+            return null;
+        }
+        if (snapshot.isObstacle(nextHop)) {
+            return ActionCommand.clear(nextHop);
+        }
+        return ActionCommand.move(nextHop);
     }
 
     private ActionCommand continueMovingAction(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {

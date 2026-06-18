@@ -73,6 +73,12 @@ class WindowContestPlanner {
         if (!"RED".equals(self.getTeamId())) {
             return null;
         }
+        if (shouldUsePermitCardAgainstBlueFreshTribute(contest, self)) {
+            return "YAN_DIE";
+        }
+        if (shouldUseSafeFreshTributeAgainstBlueAntiCounter(contest, self)) {
+            return "XIAN_GONG";
+        }
         List<String> blueCards = config.cardsFor(contest.getString("contestType"));
         if (blueCards.isEmpty()) {
             return null;
@@ -85,6 +91,26 @@ class WindowContestPlanner {
             }
         }
         return null;
+    }
+
+    private boolean shouldUsePermitCardAgainstBlueFreshTribute(JSONObject contest, PlayerState self) {
+        if (!"RESOURCE".equals(contest.getString("contestType"))
+                || !"S07".equals(contest.getString("targetNodeId"))
+                || !"FAST_HORSE".equals(contest.getString("resourceType"))) {
+            return false;
+        }
+        return canPay("YAN_DIE", self);
+    }
+
+    private boolean shouldUseSafeFreshTributeAgainstBlueAntiCounter(JSONObject contest, PlayerState self) {
+        String contestType = contest.getString("contestType");
+        if (!"TASK".equals(contestType) && !"RESOURCE".equals(contestType)) {
+            return false;
+        }
+        if (!canPay("XIAN_GONG", self)) {
+            return false;
+        }
+        return !canPay("YAN_DIE", self) && !canPay("QIANG_XING", self);
     }
 
     private String[] countersFor(String card) {
