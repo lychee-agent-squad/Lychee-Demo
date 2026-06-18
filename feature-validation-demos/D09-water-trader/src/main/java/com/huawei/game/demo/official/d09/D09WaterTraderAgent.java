@@ -50,6 +50,7 @@ public final class D09WaterTraderAgent implements DemoAgent {
             actions.add(RoleActionCommand.waitAction());
         } else {
             RoleActionCommand main = SafetyNet.mandatory(world, memory)
+                    .or(() -> SafetyNet.opportunisticResource(world))
                     .orElseGet(() -> strategy.chooseMain(world, memory));
             actions.add(main);
             actions.addAll(strategy.extras(world, memory, main));

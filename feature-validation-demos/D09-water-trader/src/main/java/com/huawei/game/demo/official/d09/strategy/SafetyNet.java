@@ -31,7 +31,12 @@ public final class SafetyNet {
             return Optional.of(RoleActionCommand.waitAction());
         }
         if (me.moving() && has(me.nextNodeId)) {
-            return Optional.of(RoleActionCommand.moveTo(me.nextNodeId));
+            // 续行——但若前方目标节点中途被敌方设卡挡住，则不再盲目续行，交给策略破关/绕行/强通。
+            Node ahead = world.node(me.nextNodeId);
+            boolean blockedByGuard = ahead != null && ahead.guard != null && ahead.guard.isEnemyOf(me.teamId);
+            if (!blockedByGuard) {
+                return Optional.of(RoleActionCommand.moveTo(me.nextNodeId));
+            }
         }
         if (me.busy()) {
             return Optional.of(RoleActionCommand.waitAction());
@@ -72,6 +77,21 @@ public final class SafetyNet {
             }
         }
         return false;
+    }
+
+    /** 顺手用掉能直接提分的资源：鲜度低用冰鉴(保品质分)、没移动 buff 用马(提速赚用时分)。 */
+    public static Optional<RoleActionCommand> opportunisticResource(World world) {
+        PlayerView me = world.me;
+        if (me == null || me.delivered) {
+            return Optional.empty();
+        }
+        if (me.freshness > 0.0D && me.freshness <= 76.0D && me.has("ICE_BOX")) {
+            return Optional.of(RoleActionCommand.useResource("ICE_BOX"));
+        }
+        if (!me.moveBuffActive && (me.has("FAST_HORSE") || me.has("SHORT_HORSE"))) {
+            return Optional.of(RoleActionCommand.useResource(me.has("FAST_HORSE") ? "FAST_HORSE" : "SHORT_HORSE"));
+        }
+        return Optional.empty();
     }
 
     /** 朝目标推进：下一跳是敌方设卡先尝试绕开、绕不开则强行通行；是障碍则先清障。供各策略复用。 */
