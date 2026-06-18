@@ -44,7 +44,7 @@ public final class SafetyNet {
             return Optional.of(RoleActionCommand.waitAction());
         }
         if (PROCESS_STATIONS.contains(cur) && !memory.processedStations.contains(cur)) {
-            if (yieldTo(world, cur)) {
+            if (yieldTo(world, cur) && memory.bump("yield#" + cur) <= 2) {
                 return Optional.of(RoleActionCommand.waitAction());
             }
             return Optional.of(RoleActionCommand.process(cur));
@@ -53,7 +53,7 @@ public final class SafetyNet {
             return Optional.of(RoleActionCommand.deliver());
         }
         if (!me.verified && GATE.equals(cur)) {
-            if (yieldTo(world, cur)) {
+            if (yieldTo(world, cur) && memory.bump("yield#" + cur) <= 2) {
                 return Optional.of(RoleActionCommand.waitAction());
             }
             return Optional.of(RoleActionCommand.verifyGate(GATE));
