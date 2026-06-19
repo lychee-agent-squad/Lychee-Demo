@@ -22,6 +22,14 @@ import java.util.Optional;
 import java.util.Set;
 
 public final class L1StarterBlockerAgent implements DemoAgent {
+    private static final String DEFAULT_TARGET_GATE_NODE_ID = "S14";
+    private static final String DEFAULT_DESTINATION_NODE_ID = "S15";
+    private static final String EVENT_PROCESS_COMPLETE = "PROCESS_COMPLETE";
+    private static final String RESOURCE_FAST_HORSE = "FAST_HORSE";
+    private static final String RESOURCE_SHORT_HORSE = "SHORT_HORSE";
+    private static final String EFFECT_MOVE_MULTIPLIER = "MOVE_MULTIPLIER";
+    private static final String RESOURCE_RUSH_SPEED = "RUSH_SPEED";
+
     private final int playerId;
     private final StarterBlockerStrategy strategy;
     private final Set<String> addedEdges = new HashSet<>();
@@ -72,12 +80,8 @@ public final class L1StarterBlockerAgent implements DemoAgent {
         return WorldState.builder()
                 .matchId(inquireData.getString("matchId"))
                 .round(inquireData.getIntValue("round"))
-                .targetGateNodeId(inquireData.getString("targetGateNodeId") == null
-                        ? "S14"
-                        : inquireData.getString("targetGateNodeId"))
-                .destinationNodeId(inquireData.getString("destinationNodeId") == null
-                        ? "S15"
-                        : inquireData.getString("destinationNodeId"))
+                .targetGateNodeId(textOrDefault(inquireData, "targetGateNodeId", DEFAULT_TARGET_GATE_NODE_ID))
+                .destinationNodeId(textOrDefault(inquireData, "destinationNodeId", DEFAULT_DESTINATION_NODE_ID))
                 .graph(graph)
                 .nodes(toNodeStates(inquireData.getJSONArray("nodes")))
                 .self(self.orElse(null))
@@ -180,10 +184,10 @@ public final class L1StarterBlockerAgent implements DemoAgent {
             }
             String type = firstText(buff, "resourceType", "type").orElse("");
             String effect = buff.getString("effectType");
-            if ("FAST_HORSE".equals(type)
-                    || "SHORT_HORSE".equals(type)
-                    || "MOVE_MULTIPLIER".equals(effect)
-                    || "RUSH_SPEED".equals(type)) {
+            if (RESOURCE_FAST_HORSE.equals(type)
+                    || RESOURCE_SHORT_HORSE.equals(type)
+                    || EFFECT_MOVE_MULTIPLIER.equals(effect)
+                    || RESOURCE_RUSH_SPEED.equals(type)) {
                 return true;
             }
         }
@@ -196,7 +200,7 @@ public final class L1StarterBlockerAgent implements DemoAgent {
         }
         for (int i = 0; i < events.size(); i++) {
             JSONObject event = events.getJSONObject(i);
-            if (event == null || !"PROCESS_COMPLETE".equals(event.getString("type"))) {
+            if (event == null || !EVENT_PROCESS_COMPLETE.equals(event.getString("type"))) {
                 continue;
             }
             JSONObject payload = event.getJSONObject("payload");
@@ -220,41 +224,56 @@ public final class L1StarterBlockerAgent implements DemoAgent {
             return;
         }
         for (int i = 0; i < edges.size(); i++) {
-            JSONObject edge = edges.getJSONObject(i);
-            if (edge == null) {
-                continue;
-            }
-            Optional<String> from = firstText(edge, "fromNode", "fromNodeId", "from");
-            Optional<String> to = firstText(edge, "toNode", "toNodeId", "to");
-            if (from.isEmpty() || to.isEmpty()) {
-                continue;
-            }
-            int distance = Math.max(1, edge.getIntValue("distance"));
-            boolean bidirectional = !edge.containsKey("bidirectional") || edge.getBooleanValue("bidirectional");
-            String edgeKey = from.get() + "->" + to.get() + ":" + distance + ":" + bidirectional;
-            if (!addedEdges.add(edgeKey)) {
-                continue;
-            }
-            if (bidirectional) {
-                graph.addBidirectionalEdge(from.get(), to.get(), distance);
-            } else {
-                graph.addDirectedEdge(from.get(), to.get(), distance);
-            }
+            parseEdge(edges.getJSONObject(i)).ifPresent(this::addEdgeIfNew);
         }
     }
 
     private JSONArray edgesFrom(JSONObject data) {
         if (data == null) {
-            return null;
+            return new JSONArray();
         }
         JSONObject map = data.getJSONObject("map");
         if (map != null && map.getJSONArray("edges") != null) {
             return map.getJSONArray("edges");
         }
-        return data.getJSONArray("edges");
+        JSONArray edges = data.getJSONArray("edges");
+        return edges == null ? new JSONArray() : edges;
+    }
+
+    private Optional<ParsedEdge> parseEdge(JSONObject edge) {
+        if (edge == null) {
+            return Optional.empty();
+        }
+        Optional<String> from = firstText(edge, "fromNode", "fromNodeId", "from");
+        Optional<String> to = firstText(edge, "toNode", "toNodeId", "to");
+        if (from.isEmpty() || to.isEmpty()) {
+            return Optional.empty();
+        }
+        int distance = Math.max(1, edge.getIntValue("distance"));
+        boolean bidirectional = !edge.containsKey("bidirectional") || edge.getBooleanValue("bidirectional");
+        return Optional.of(new ParsedEdge(from.orElseThrow(), to.orElseThrow(), distance, bidirectional));
+    }
+
+    private void addEdgeIfNew(ParsedEdge edge) {
+        if (!addedEdges.add(edge.key())) {
+            return;
+        }
+        if (edge.bidirectional()) {
+            graph.addBidirectionalEdge(edge.fromNodeId(), edge.toNodeId(), edge.distance());
+        } else {
+            graph.addDirectedEdge(edge.fromNodeId(), edge.toNodeId(), edge.distance());
+        }
+    }
+
+    private String textOrDefault(JSONObject object, String key, String defaultValue) {
+        String value = object.getString(key);
+        return value == null ? defaultValue : value;
     }
 
     private Optional<String> firstText(JSONObject object, String... keys) {
+        if (object == null) {
+            return Optional.empty();
+        }
         for (String key : keys) {
             String value = object.getString(key);
             if (value != null && !value.isBlank()) {
@@ -262,5 +281,11 @@ public final class L1StarterBlockerAgent implements DemoAgent {
             }
         }
         return Optional.empty();
+    }
+
+    private record ParsedEdge(String fromNodeId, String toNodeId, int distance, boolean bidirectional) {
+        private String key() {
+            return fromNodeId + "->" + toNodeId + ":" + distance + ":" + bidirectional;
+        }
     }
 }
