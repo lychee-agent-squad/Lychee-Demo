@@ -1,0 +1,16 @@
+id: official-l3-score-raider
+name: L3 Score Raider
+tier: L3
+purpose: 任务抢分、路线经济和处理点压制
+focus:
+  - 低风险任务领取
+  - 任务过期过滤
+  - 任务分与交付分权衡
+  - 高价值资源辅助任务
+  - 关键处理点占位
+configurable:
+  - intensity
+  - maxTaskClaims
+  - maxGuardAttempts
+  - forcePassAfterRound
+entrypoint: com.huawei.game.demo.official.tier.l3.L3ScoreRaiderClientApplication

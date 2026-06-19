@@ -1,0 +1,17 @@
+id: official-l5-leaderboard-champion
+name: L5 Leaderboard Champion
+tier: L5
+purpose: 排行榜守门员级综合强策略
+focus:
+  - 综合资源任务规划
+  - 高压关键点设防
+  - 终局强闯止损
+  - 处理点控制
+  - 正反手稳定完赛
+configurable:
+  - intensity
+  - maxGuardAttempts
+  - maxTaskClaims
+  - forcePassAfterRound
+  - detourGuardEnabled
+entrypoint: com.huawei.game.demo.official.tier.l5.L5LeaderboardChampionClientApplication
