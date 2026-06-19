@@ -1,0 +1,17 @@
+id: official-l1-starter-blocker
+name: L1 Starter Blocker
+tier: L1
+purpose: 与 D20 有来有回的入门阻挡型 demo
+focus:
+  - 稳定完赛
+  - 高价值资源过滤
+  - 单个低风险任务
+  - 关键路径设防
+  - 守卫反制
+configurable:
+  - intensity
+  - maxGuardAttempts
+  - maxTaskClaims
+  - guardGoodFruit
+  - forcePassAfterRound
+entrypoint: com.huawei.game.demo.official.tier.l1.L1StarterBlockerClientApplication

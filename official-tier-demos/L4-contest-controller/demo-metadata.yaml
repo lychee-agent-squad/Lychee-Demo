@@ -1,0 +1,17 @@
+id: official-l4-contest-controller
+name: L4 Contest Controller
+tier: L4
+purpose: 多点控制、守卫压迫和冲突止损
+focus:
+  - 多次关键点设防
+  - 更早强闯止损
+  - 资源与任务并行压力
+  - 强制处理点占位
+  - 失败后回主线
+configurable:
+  - intensity
+  - maxGuardAttempts
+  - maxTaskClaims
+  - forcePassAfterRound
+  - guardGoodFruit
+entrypoint: com.huawei.game.demo.official.tier.l4.L4ContestControllerClientApplication
