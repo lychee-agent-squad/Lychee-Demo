@@ -1,6 +1,8 @@
-# 5 个官方阶梯 Demo 计划
+# 5 个官方阶梯 Demo + L6 冠军样例计划
 
 本文档定义从现有 20 个 `feature-validation-demos` 和 L5/L6 调优经验中收敛出 5 个官方阶梯 demo 的计划。5 个 demo 的目的不是覆盖所有规则细节，而是作为官方排行榜门槛分阶段牵引参赛选手对战和冲击排行榜：每一级都能稳定完赛，同时主动制造冲突、惩罚模板策略，逼选手逐步补齐策略能力。
+
+`L6-champion-planner` 是额外迁入的冠军强化样例，不改变 L1-L5 的阶梯定位。它用于给选手展示 L5 之上的参赛级综合策略：多轮黑盒回归、任务燃料保留、窗口压制、宫门错峰、后程冲刺和稳定交付共同工作。
 
 ## 1. 设计目标
 
@@ -18,7 +20,7 @@
 
 ### 1.1 当前实现校准结果
 
-当前 `official-tier-demos/` 已按独立工程落地 L1-L5。默认强度按“先稳定完赛，再逐级加压”校准：
+当前 `official-tier-demos/` 已按独立工程落地 L1-L5，并额外迁入 L6。默认强度按“先稳定完赛，再逐级加压”校准：
 
 | Demo | NORMAL 默认强度 | D20 快检结果 |
 |---|---|---|
@@ -27,6 +29,7 @@
 | L3 `score-raider` | `maxTaskClaims=3`、`maxGuardAttempts=3`、`forcePassAfterRound=60` | L3 vs D20 为 498:457 |
 | L4 `contest-controller` | `maxTaskClaims=3`、`maxGuardAttempts=3`、`forcePassAfterRound=60` | L4 vs D20 为 496:456 |
 | L5 `leaderboard-champion` | `maxTaskClaims=3`、`maxGuardAttempts=3`、`forcePassAfterRound=60` | L5 vs D20 为 492:45，样本中 D20 未交付 |
+| L6 `champion-planner` | 独立冠军强化策略表 `l6-champion-v1` | 迁入 `official-tier-demos/L6-champion-planner`，详细回归见其 `SELF_PLAY_SUMMARY.md` |
 
 L3-L5 的 HIGH/PUNISHER 档位继续提高任务、设防和强闯压力，可用于后续榜单压测。反向长局验证曾在本机并发验证负载下触发 harness 墙钟超时，未作为强度结论。
 
@@ -180,6 +183,7 @@ CONTESTING -> 能出牌就 WINDOW_CARD，否则 actions: []
 | L3 `score-raider` | 任务选择、任务里程碑、清障、水路/码头、任务窗口、任务失败回流 | D06、D07、D08、D09、D17、L6 任务优先级经验 |
 | L4 `contest-controller` | 窗口牌、小队、设卡、破关、平局处理、多线干扰、领先/落后切换 | D10-D17、D15、D19 |
 | L5 `leaderboard-champion` | 综合强策略、宫门压迫、RUSH、BREAK_ORDER、领先保护、正反手稳定性 | D18、D19、D20、L5/L6 自博弈经验 |
+| L6 `champion-planner` | 参赛级综合策略、任务燃料保留、真实 route-cost、宫门错峰、过程退避、黑盒回归止损 | D01-D20 黑盒矩阵、L6 多轮自博弈与定向回归 |
 
 ## 5. 代码量预估
 
@@ -203,6 +207,7 @@ CONTESTING -> 能出牌就 WINDOW_CARD，否则 actions: []
 | L3 `score-raider` | 3.8k-5.2k 行 | 2.5k-3.4k | 0.9k-1.3k | 0.4k-0.5k | 任务收益模型、里程碑规划、任务 denial、处理点争夺 |
 | L4 `contest-controller` | 5.2k-7.2k 行 | 3.4k-4.8k | 1.3k-1.8k | 0.5k-0.6k | 对手类型识别、窗口牌策略、小队时序、设卡/破关/强闯组合 |
 | L5 `leaderboard-champion` | 7.5k-10.0k 行 | 4.8k-6.4k | 1.9k-2.8k | 0.7k-0.9k | scoreDetail 差额决策、risk mode、D15/D19/D20/L6 对策、策略表 |
+| L6 `champion-planner` | 实际约 7.3k 行 | 参赛级综合实现 | 定向回归测试 | README/metadata/策略表/启动脚本 | 作为 L5 之上的冠军样例，不纳入五级阶梯代码量目标 |
 
 代码量不是越大越好，但如果要达到“AI 生成型选手不容易一把打穿”的门槛，L4/L5 不应继续停留在 2k-3k 行级别。低于上述规模也可以，但必须用更强的策略表、测试矩阵和复盘工具补足复杂度。
 
