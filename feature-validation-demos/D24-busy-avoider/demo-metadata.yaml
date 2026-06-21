@@ -1,0 +1,34 @@
+demoId: D24-busy-avoider
+displayName: busy 对象避让型
+persona: 对象 busy 后不继续刷同一请求，切换到其他可执行对象或等待一拍
+
+focusRules:
+  - OBJECT_BUSY
+  - CLAIM_TASK
+  - VERIFY_GATE
+  - ACTION_REJECTED
+  - ROUTE_FALLBACK
+
+artifactId: official-d24-busy-avoider-java-client
+mainClass: com.huawei.game.demo.official.d24.D24ClientApplication
+runCommand: java -jar official-d24-busy-avoider-java-client.jar --player-id=24
+
+defaultPlayerId: 24
+defaultPlayerName: demo-d24-busy-avoider-java
+
+fallback:
+  maxBusyRetriesPerObject: 0
+  afterFocusFailed: ALTERNATE_OBJECT_OR_WAIT
+
+recommendedOpponents:
+  - D17-task-contender
+  - D15-draw-denier
+
+expectedEvents:
+  - ACTION_REJECTED
+  - OBJECT_BUSY
+  - MOVE_PROGRESS
+
+mustFinish: true
+knownLimitations:
+  - 宫门 busy 只做一拍等待，不预测完整 owner 剩余读条

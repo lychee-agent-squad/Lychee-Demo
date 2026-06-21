@@ -1,0 +1,34 @@
+demoId: D22-guard-counter
+displayName: 设卡反制型
+persona: 遇到敌方设卡后按破卡、强闯、绕路顺序升级，避免原地反复撞卡
+
+focusRules:
+  - BREAK_GUARD
+  - FORCED_PASS
+  - SET_GUARD
+  - ACTION_REJECTED
+  - ROUTE_FALLBACK
+
+artifactId: official-d22-guard-counter-java-client
+mainClass: com.huawei.game.demo.official.d22.D22ClientApplication
+runCommand: java -jar official-d22-guard-counter-java-client.jar --player-id=22
+
+defaultPlayerId: 22
+defaultPlayerName: demo-d22-guard-counter-java
+
+fallback:
+  maxGuardRetriesPerAction: 1
+  afterFocusFailed: ROUTE_AROUND_GUARD
+
+recommendedOpponents:
+  - D10-guard-builder
+  - D19-rush-finisher
+
+expectedEvents:
+  - BREAK_GUARD
+  - FORCED_PASS
+  - MOVE_PROGRESS
+
+mustFinish: true
+knownLimitations:
+  - 只做单节点反制升级，不做复杂多设卡全局搜索
