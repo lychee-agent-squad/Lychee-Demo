@@ -19,9 +19,4 @@ if [ ! -f "${JAR_PATH}" ]; then
   exit 1
 fi
 
-exec java -jar "${JAR_PATH}" \
-  --player-id="${PLAYER_ID}" \
-  --backend-host="${HOST}" \
-  --backend-port="${PORT}" \
-  --player-name="L6-champion-${PLAYER_ID}" \
-  --version="l6-champion-v1"
+exec java -jar "${JAR_PATH}" "${PLAYER_ID}" "${HOST}" "${PORT}"

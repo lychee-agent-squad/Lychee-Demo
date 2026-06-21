@@ -1,0 +1,18 @@
+id: official-l2-resource-interceptor
+name: L2 Resource Interceptor
+tier: L2
+purpose: 资源争夺、资源否决和反资源贪心
+focus:
+  - 高价值资源领取
+  - 马类资源使用
+  - 冰鉴使用阈值
+  - 低价值资源过滤
+  - 顺路关键点阻挡
+configurable:
+  - intensity
+  - maxGuardAttempts
+  - maxTaskClaims
+  - guardGoodFruit
+  - minGoodFruitToGuard
+  - forcePassAfterRound
+entrypoint: com.huawei.game.demo.official.tier.l2.L2ResourceInterceptorClientApplication

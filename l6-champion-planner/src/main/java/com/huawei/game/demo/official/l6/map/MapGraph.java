@@ -15,6 +15,13 @@ import java.util.Set;
 
 public final class MapGraph {
     private static final int BLOCKED_NODE_PENALTY = 10_000;
+    private static final Map<String, Integer> ROUTE_COST_MULTIPLIER_BPS = Map.of(
+            "ROAD", 135,
+            "OFFICIAL_ROAD", 135,
+            "WATER", 120,
+            "MOUNTAIN", 187,
+            "BRANCH", 160,
+            "PALACE_ROAD", 135);
 
     private final Map<String, List<Edge>> adjacency = new HashMap<>();
     private final Set<String> blockedNodes = new HashSet<>();
@@ -90,6 +97,14 @@ public final class MapGraph {
 
     public boolean isBlocked(String nodeId) {
         return nodeId != null && blockedNodes.contains(nodeId);
+    }
+
+    public boolean hasEdge(String fromNodeId, String toNodeId) {
+        if (fromNodeId == null || toNodeId == null || fromNodeId.isBlank() || toNodeId.isBlank()) {
+            return false;
+        }
+        return adjacency.getOrDefault(fromNodeId, List.of()).stream()
+                .anyMatch(edge -> toNodeId.equals(edge.to()));
     }
 
     private Optional<String> nextHop(String currentNodeId, String targetNodeId, Set<String> penalizedRouteTypes,
@@ -175,10 +190,19 @@ public final class MapGraph {
     }
 
     private int effectiveDistance(Edge edge, Set<String> penalizedRouteTypes) {
+        int routeCost = routeTickCost(edge);
         if (edge.routeType() != null && penalizedRouteTypes != null && penalizedRouteTypes.contains(edge.routeType())) {
-            return edge.distance() * 2;
+            return routeCost * 2;
         }
-        return edge.distance();
+        return routeCost;
+    }
+
+    private int routeTickCost(Edge edge) {
+        String routeType = edge.routeType() == null ? "" : edge.routeType().trim().toUpperCase();
+        int multiplierBps = ROUTE_COST_MULTIPLIER_BPS.getOrDefault(routeType, 100);
+        // Mirror the server's routeCost multipliers so Dijkstra follows real tick tempo,
+        // not just map logical distance. This matters for short-looking BRANCH edges.
+        return Math.max(1, (edge.distance() * multiplierBps + 99) / 100);
     }
 
     private Optional<String> rebuildNextHop(String currentNodeId, String targetNodeId, Map<String, String> previous) {

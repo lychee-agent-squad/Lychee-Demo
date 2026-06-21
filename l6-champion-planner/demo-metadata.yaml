@@ -12,7 +12,7 @@ focusRules:
 
 artifactId: official-l6-champion-planner-java-client
 mainClass: com.huawei.game.demo.official.l6.L6ClientApplication
-runCommand: java -jar official-l6-champion-planner-java-client.jar --player-id=6
+runCommand: ./start.sh 6 127.0.0.1 30000
 
 defaultPlayerId: 6
 defaultPlayerName: demo-l6-champion-java

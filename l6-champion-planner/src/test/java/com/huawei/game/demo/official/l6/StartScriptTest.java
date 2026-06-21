@@ -17,8 +17,11 @@ class StartScriptTest {
 
         String content = Files.readString(script);
         assertThat(content).contains("official-l6-champion-planner-java-client.jar");
-        assertThat(content).contains("--player-id=");
-        assertThat(content).contains("--backend-host=");
-        assertThat(content).contains("--backend-port=");
+        assertThat(content).contains("\"${PLAYER_ID}\"");
+        assertThat(content).contains("\"${HOST}\"");
+        assertThat(content).contains("\"${PORT}\"");
+        assertThat(content).doesNotContain("--player-id=");
+        assertThat(content).doesNotContain("--backend-host=");
+        assertThat(content).doesNotContain("--backend-port=");
     }
 }

@@ -11,14 +11,17 @@ class L2ProtocolMessagesTest {
     @Test
     void buildsRegistrationReadyAndActionWithBackendFieldNames() {
         JSONObject registration = JSON.parseObject(ProtocolMessages.registration(2, "demo-l2-java", "1.0"));
-        JSONObject ready = JSON.parseObject(ProtocolMessages.ready(2));
+        JSONObject ready = JSON.parseObject(ProtocolMessages.ready(2, "match-1", 1));
         JSONObject action = JSON.parseObject(ProtocolMessages.action("match-1", 2, 7,
                 List.of(RoleActionCommand.moveTo("S14"))));
 
         assertThat(registration.getString("msg_name")).isEqualTo("registration");
         assertThat(registration.getJSONObject("msg_data").getIntValue("playerId")).isEqualTo(2);
         assertThat(ready.getString("msg_name")).isEqualTo("ready");
-        assertThat(ready.getJSONObject("msg_data").getIntValue("playerId")).isEqualTo(2);
+        JSONObject readyData = ready.getJSONObject("msg_data");
+        assertThat(readyData.getIntValue("playerId")).isEqualTo(2);
+        assertThat(readyData.getString("matchId")).isEqualTo("match-1");
+        assertThat(readyData.getIntValue("round")).isEqualTo(1);
         assertThat(action.getString("msg_name")).isEqualTo("action");
         JSONObject actionData = action.getJSONObject("msg_data");
         assertThat(actionData.getJSONArray("actions").getJSONObject(0).getString("action")).isEqualTo("MOVE");

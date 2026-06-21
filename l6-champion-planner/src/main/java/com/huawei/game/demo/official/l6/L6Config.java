@@ -37,9 +37,17 @@ public final class L6Config {
         if (args == null) {
             return values;
         }
+        String[] positional = new String[3];
+        int positionalCount = 0;
         for (int i = 0; i < args.length; i++) {
             String token = args[i];
-            if (token == null || !token.startsWith("--")) {
+            if (token == null) {
+                continue;
+            }
+            if (!token.startsWith("--")) {
+                if (positionalCount < positional.length) {
+                    positional[positionalCount++] = token;
+                }
                 continue;
             }
             String withoutPrefix = token.substring(2);
@@ -51,6 +59,11 @@ public final class L6Config {
             if (i + 1 < args.length && args[i + 1] != null && !args[i + 1].startsWith("--")) {
                 values.put(normalize(withoutPrefix), args[++i]);
             }
+        }
+        if (positionalCount >= 3) {
+            values.putIfAbsent("player-id", positional[0]);
+            values.putIfAbsent("backend-host", positional[1]);
+            values.putIfAbsent("backend-port", positional[2]);
         }
         return values;
     }

@@ -68,6 +68,7 @@ public final class GrandmasterStrategyTables {
         taskBonuses.put(normalize("PERMIT_PROCESS"), 11);
         taskBonuses.put(normalize("FRESHNESS_CHECK"), 22);
         taskBonuses.put(normalize("DELIVER_FRESHNESS_CHECK"), 24);
+        taskBonuses.put(normalize("CLAIM_TASK"), 18);
         taskBonuses.put(normalize("WIN_RESOURCE_WINDOW"), 16);
         taskBonuses.put(normalize("WIN_HORSE_WINDOW"), 18);
         taskBonuses.put(normalize("WIN_DOCK_WINDOW"), 14);

@@ -50,12 +50,25 @@ target/official-l6-champion-planner-java-client.jar
 
 ## Run
 
+The server launches L6 through `start.sh` with exactly three positional arguments:
+
+```bash
+target/start.sh 6 127.0.0.1 30000
+```
+
+The jar also accepts the same three positional arguments directly:
+
+```bash
+java -jar target/official-l6-champion-planner-java-client.jar 6 127.0.0.1 30000
+```
+
+Named arguments are still supported for local matrix tooling:
+
 ```bash
 java -jar target/official-l6-champion-planner-java-client.jar \
   --backend-host 127.0.0.1 \
   --backend-port 30000 \
-  --player-id 6 \
-  --player-name demo-l6-champion-java
+  --player-id 6
 ```
 
 Environment variables are also supported:
