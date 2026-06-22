@@ -53,6 +53,10 @@ class ChampionRoadPlanner {
         if (rush != null) {
             return rush;
         }
+        ActionCommand adaptiveTaskRoute = routeForAdaptiveScore(snapshot, self, config, windowMemory);
+        if (adaptiveTaskRoute != null) {
+            return adaptiveTaskRoute;
+        }
 
         String current = self.getCurrentNodeId();
         if ("S02".equals(current) && self.getTaskScore() <= 0) {
@@ -303,6 +307,18 @@ class ChampionRoadPlanner {
             return ActionCommand.clear(next);
         }
         return ActionCommand.move(next);
+    }
+
+    private ActionCommand routeForAdaptiveScore(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                                                WindowObjectiveMemory windowMemory) {
+        if (!shouldRecoverScore(snapshot, self) || snapshot.getRound() >= config.latestTaskRound) {
+            return null;
+        }
+        String target = routePlanner.chooseScoreTaskTarget(snapshot, self, config, windowMemory);
+        if (!hasText(target) || target.equals(self.getCurrentNodeId())) {
+            return null;
+        }
+        return moveToward(snapshot, self, target, config);
     }
 
     private ActionCommand moveDirect(GameSnapshot snapshot, PlayerState self, String next) {

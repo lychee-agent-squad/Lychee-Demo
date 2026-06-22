@@ -73,6 +73,17 @@ class MainConvoyPlanner {
             return heldResource;
         }
 
+        ActionCommand freshnessResource = resourcePlanner.claimFreshnessResourceAtCurrentNode(
+                snapshot, self, config, windowMemory);
+        if (freshnessResource != null) {
+            return freshnessResource;
+        }
+
+        ActionCommand scoreTaskRoute = routeForMoreTaskScore(snapshot, self, config, windowMemory);
+        if (scoreTaskRoute != null) {
+            return scoreTaskRoute;
+        }
+
         ActionCommand windowCostResource = resourcePlanner.claimWindowCostResourceForUpcomingContest(
                 snapshot, self, config, windowMemory);
         if (windowCostResource != null) {
@@ -82,11 +93,6 @@ class MainConvoyPlanner {
         ActionCommand speedResource = resourcePlanner.claimSpeedResourceAtCurrentNode(snapshot, self, config, windowMemory);
         if (speedResource != null) {
             return speedResource;
-        }
-
-        ActionCommand scoreTaskRoute = routeForMoreTaskScore(snapshot, self, config, windowMemory);
-        if (scoreTaskRoute != null) {
-            return scoreTaskRoute;
         }
 
         ActionCommand closureBoost = rushPlanner.planClosureBoost(snapshot, self, config);

@@ -8,8 +8,6 @@ import com.huawei.game.client.l4.model.GameSnapshot;
 import com.huawei.game.client.l4.model.PlayerState;
 
 public class L4Strategy implements ClientStrategy {
-    private static final String CONTEST_NODE_ID = "S09";
-    private static final String CONTEST_RESOURCE = "FAST_HORSE";
     private static final int CONTEST_START_ROUND = 180;
     private static final int CONTEST_END_ROUND = 300;
 
@@ -43,7 +41,7 @@ public class L4Strategy implements ClientStrategy {
         windowMemory.observe(snapshot);
 
         ActionCommand windowAction = windowContestPlanner.plan(snapshot, self, config, windowMemory);
-        ActionCommand contestAction = windowAction == null ? planS09ResourceContest(snapshot, self) : null;
+        ActionCommand contestAction = windowAction == null ? planContestedResource(snapshot, self) : null;
         ActionCommand mainAction = windowAction == null
                 ? contestAction == null ? mainConvoyPlanner.plan(snapshot, self, config, windowMemory) : contestAction
                 : ActionCommand.waitAction();
@@ -60,39 +58,50 @@ public class L4Strategy implements ClientStrategy {
         return mainAction;
     }
 
-    private ActionCommand planS09ResourceContest(GameSnapshot snapshot, PlayerState self) {
-        if (!shouldCoordinateS09Contest(snapshot, self)) {
+    private ActionCommand planContestedResource(GameSnapshot snapshot, PlayerState self) {
+        String resourceType = contestedResourceType(snapshot, self);
+        if (resourceType == null) {
             return null;
         }
         PlayerState opponent = snapshot.getOpponent();
-        if (CONTEST_NODE_ID.equals(opponent.getCurrentNodeId())) {
-            return ActionCommand.claimResource(CONTEST_NODE_ID, CONTEST_RESOURCE);
+        String nodeId = self.getCurrentNodeId();
+        if (nodeId.equals(opponent.getCurrentNodeId())) {
+            return ActionCommand.claimResource(nodeId, resourceType);
         }
-        if (CONTEST_NODE_ID.equals(opponent.getNextNodeId())) {
+        if (nodeId.equals(opponent.getNextNodeId())) {
             return ActionCommand.waitAction();
         }
         return null;
     }
 
-    private boolean shouldCoordinateS09Contest(GameSnapshot snapshot, PlayerState self) {
+    private String contestedResourceType(GameSnapshot snapshot, PlayerState self) {
         if (snapshot.getRound() < CONTEST_START_ROUND || snapshot.getRound() > CONTEST_END_ROUND) {
-            return false;
+            return null;
         }
         if (self.isBusy() || self.isVerified() || self.isDelivered() || self.isRetired()) {
-            return false;
-        }
-        if (!CONTEST_NODE_ID.equals(self.getCurrentNodeId()) || self.hasResource(CONTEST_RESOURCE)) {
-            return false;
-        }
-        if (windowMemory.shouldAvoidResource(CONTEST_NODE_ID, CONTEST_RESOURCE)) {
-            return false;
+            return null;
         }
         PlayerState opponent = snapshot.getOpponent();
         if (opponent == null || opponent.isBusy() || opponent.isDelivered() || opponent.isRetired()) {
-            return false;
+            return null;
         }
-        JSONObject node = snapshot.node(CONTEST_NODE_ID);
+        String nodeId = self.getCurrentNodeId();
+        if (!nodeId.equals(opponent.getCurrentNodeId()) && !nodeId.equals(opponent.getNextNodeId())) {
+            return null;
+        }
+        JSONObject node = snapshot.node(nodeId);
         JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
-        return stock != null && stock.getIntValue(CONTEST_RESOURCE) > 0;
+        if (stock == null || stock.isEmpty()) {
+            return null;
+        }
+        for (String resourceType : config.resourcePriority) {
+            if (stock.getIntValue(resourceType) <= 0
+                    || self.hasResource(resourceType)
+                    || windowMemory.shouldAvoidResource(nodeId, resourceType)) {
+                continue;
+            }
+            return resourceType;
+        }
+        return null;
     }
 }

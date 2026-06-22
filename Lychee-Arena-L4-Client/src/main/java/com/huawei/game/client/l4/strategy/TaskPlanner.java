@@ -78,9 +78,6 @@ class TaskPlanner {
             if (nodeId == null || nodeId.equals(self.getCurrentNodeId())) {
                 continue;
             }
-            if (isBehindMainLine(self.getCurrentNodeId(), nodeId)) {
-                continue;
-            }
             int toTask = snapshot.hopDistance(self.getCurrentNodeId(), nodeId);
             int taskToGate = snapshot.hopDistance(nodeId, mainTarget);
             if (toTask == Integer.MAX_VALUE || taskToGate == Integer.MAX_VALUE || direct == Integer.MAX_VALUE) {
@@ -103,52 +100,6 @@ class TaskPlanner {
             }
         }
         return bestNode;
-    }
-
-    private boolean isBehindMainLine(String currentNodeId, String taskNodeId) {
-        int currentRank = mainLineRank(currentNodeId);
-        int taskRank = mainLineRank(taskNodeId);
-        return currentRank >= mainLineRank("S07") && taskRank >= 0 && taskRank < currentRank;
-    }
-
-    private int mainLineRank(String nodeId) {
-        if ("S01".equals(nodeId)) {
-            return 0;
-        }
-        if ("S02".equals(nodeId)) {
-            return 1;
-        }
-        if ("S03".equals(nodeId)) {
-            return 2;
-        }
-        if ("S04".equals(nodeId) || "S05".equals(nodeId)) {
-            return 3;
-        }
-        if ("S07".equals(nodeId)) {
-            return 4;
-        }
-        if ("S09".equals(nodeId)) {
-            return 5;
-        }
-        if ("S10".equals(nodeId)) {
-            return 6;
-        }
-        if ("S11".equals(nodeId)) {
-            return 7;
-        }
-        if ("S12".equals(nodeId)) {
-            return 8;
-        }
-        if ("S13".equals(nodeId)) {
-            return 9;
-        }
-        if ("S14".equals(nodeId)) {
-            return 10;
-        }
-        if ("S15".equals(nodeId)) {
-            return 11;
-        }
-        return -1;
     }
 
     private boolean isBacktrackingTask(GameSnapshot snapshot, String currentNodeId, String taskNodeId,

@@ -99,7 +99,6 @@ class WindowContestPlanner {
 
     private boolean shouldUsePermitCardForFastHorseContest(JSONObject contest, PlayerState self) {
         if (!"RESOURCE".equals(contest.getString("contestType"))
-                || !"S09".equals(contest.getString("targetNodeId"))
                 || !"FAST_HORSE".equals(contest.getString("resourceType"))) {
             return false;
         }
