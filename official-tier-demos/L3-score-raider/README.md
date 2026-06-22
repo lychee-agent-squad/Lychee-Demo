@@ -1,11 +1,11 @@
 # L3 Score Raider
 
-L3 是官方阶梯 demo 的任务抢分关。它继承 L2 的资源路线和阻挡能力，但默认会主动追求 3 个低风险任务，让选手意识到排行榜不是只看谁先交付，还要看任务、好果、鲜度和交付节奏的总分。
+L3 是官方阶梯 demo 的任务抢分关。它继承 L2 的资源路线和阻挡能力，但默认会主动追求 4 个低风险任务，让选手意识到排行榜不是只看谁先交付，还要看任务、好果、鲜度和交付节奏的总分。
 
 ## 策略摘要
 
 1. 稳定完赛，不为任务牺牲交付。
-2. 默认最多领取 3 个低风险任务。
+2. 默认最多领取 4 个低风险任务。
 3. 当前节点任务优先于低价值资源。
 4. 继续抢 `FAST_HORSE`、`SHORT_HORSE`、`ICE_BOX`。
 5. 在任务处理点或宫门前关键点顺路设防。
@@ -41,7 +41,7 @@ java -jar target/l3-score-raider-1.0.0-SNAPSHOT.jar \
 ## 可调强度
 
 ```bash
-OFFICIAL_L3_MAX_TASK_CLAIMS=3
+OFFICIAL_L3_MAX_TASK_CLAIMS=5
 OFFICIAL_L3_INTENSITY=HIGH
 ```
 

@@ -425,6 +425,99 @@ class L3ScoreRaiderAgentTest {
         assertThat(firstAction(root).getString("taskId")).isEqualTo("task-1");
     }
 
+    @Test
+    void stopsRetryingTaskAfterResourceNotEnoughRejection() {
+        L3ScoreRaiderAgent agent = new L3ScoreRaiderAgent(1, L3StrategyConfig.defaultConfig());
+        agent.onStart(JSON.parseObject("""
+                {
+                  "map": {
+                    "edges": [
+                      {"fromNode": "S09", "toNode": "S11", "distance": 20, "bidirectional": true},
+                      {"fromNode": "S11", "toNode": "S14", "distance": 20, "bidirectional": true},
+                      {"fromNode": "S14", "toNode": "S15", "distance": 10, "bidirectional": true}
+                    ]
+                  }
+                }
+                """));
+
+        JSONObject first = JSON.parseObject(agent.onInquire(JSON.parseObject("""
+                {
+                  "matchId": "m-task-resource-fail",
+                  "round": 230,
+                  "targetGateNodeId": "S14",
+                  "destinationNodeId": "S15",
+                  "players": [
+                    {
+                      "playerId": 1,
+                      "camp": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "S09",
+                      "goodFruit": 98,
+                      "badFruit": 1
+                    }
+                  ],
+                  "nodes": [
+                    {"nodeId": "S09"}
+                  ],
+                  "tasks": [
+                    {
+                      "taskId": "T_005",
+                      "nodeId": "S09",
+                      "score": 30,
+                      "active": true,
+                      "expireRound": 320,
+                      "processRound": 3,
+                      "processType": "CLAIM_TASK"
+                    }
+                  ]
+                }
+                """)));
+        assertThat(firstAction(first).getString("action")).isEqualTo("CLAIM_TASK");
+        assertThat(firstAction(first).getString("taskId")).isEqualTo("T_005");
+
+        JSONObject second = JSON.parseObject(agent.onInquire(JSON.parseObject("""
+                {
+                  "matchId": "m-task-resource-fail",
+                  "round": 231,
+                  "targetGateNodeId": "S14",
+                  "destinationNodeId": "S15",
+                  "players": [
+                    {
+                      "playerId": 1,
+                      "camp": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "S09",
+                      "goodFruit": 98,
+                      "badFruit": 1
+                    }
+                  ],
+                  "nodes": [
+                    {"nodeId": "S09"}
+                  ],
+                  "tasks": [
+                    {
+                      "taskId": "T_005",
+                      "nodeId": "S09",
+                      "score": 30,
+                      "active": true,
+                      "expireRound": 320,
+                      "processRound": 3,
+                      "processType": "CLAIM_TASK"
+                    }
+                  ],
+                  "events": [
+                    {
+                      "type": "ACTION_REJECTED",
+                      "payload": {"playerId": 1, "errorCode": "RESOURCE_NOT_ENOUGH"}
+                    }
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(second).getString("action")).isEqualTo("MOVE");
+        assertThat(firstAction(second).getString("targetNodeId")).isEqualTo("S11");
+    }
+
     private static JSONObject firstAction(JSONObject root) {
         return root.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
     }

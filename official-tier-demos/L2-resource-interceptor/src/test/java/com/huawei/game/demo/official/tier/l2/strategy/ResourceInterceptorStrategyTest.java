@@ -612,6 +612,42 @@ class ResourceInterceptorStrategyTest {
     }
 
     @Test
+    void takesAmbitiousTaskDetourWhenExtraScoreCanBeatGeneratedDemo() {
+        ResourceInterceptorStrategy strategy = new ResourceInterceptorStrategy(L2StrategyConfig.defaultConfig());
+        MapGraph graph = new MapGraph();
+        graph.addBidirectionalEdge("S05", "S09", 30);
+        graph.addBidirectionalEdge("S09", "S14", 30);
+        graph.addBidirectionalEdge("S05", "S07", 70);
+        graph.addBidirectionalEdge("S07", "S09", 55);
+        WorldState world = WorldState.builder()
+                .matchId("m-ambitious-task-detour")
+                .round(150)
+                .targetGateNodeId("S14")
+                .destinationNodeId("S15")
+                .graph(graph)
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S05")
+                        .goodFruit(5)
+                        .build())
+                .tasks(List.of(TaskState.builder("task-s07")
+                        .nodeId("S07")
+                        .score(30)
+                        .active(true)
+                        .expireRound(320)
+                        .processRound(1)
+                        .processType("CLAIM_TASK")
+                        .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+    }
+
+    @Test
     void skipsEarlierRouteTaskInsteadOfBacktrackingAfterProgress() {
         ResourceInterceptorStrategy strategy = new ResourceInterceptorStrategy(L2StrategyConfig.defaultConfig());
         MapGraph graph = new MapGraph();

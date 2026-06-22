@@ -1,13 +1,13 @@
 # L5 Leaderboard Champion
 
-L5 是官方阶梯 demo 的排行榜守门员。它默认启用稳定高压的综合策略：3 个低风险任务、最多 3 次关键设防、60 回合后允许强闯、更积极的资源路线。HIGH/PUNISHER 档位会进一步提高任务和设防上限。它的目的不是教学单个规则，而是给选手一个冲榜前必须认真对打的综合对手。
+L5 是官方阶梯 demo 的排行榜守门员。它默认启用稳定高压的综合策略：6 个低风险任务、最多 5 次关键设防、45 回合后作为止损阈值、更积极的资源路线。HIGH/PUNISHER 档位会进一步提高任务和设防上限。它的目的不是教学单个规则，而是给选手一个冲榜前必须认真对打的综合对手。
 
 ## 策略摘要
 
 1. 稳定完赛是底线。
-2. 默认拿 3 个低风险任务。
-3. 默认最多 3 次设防。
-4. 默认 60 回合后允许强闯，HIGH/PUNISHER 更早止损。
+2. 默认拿 6 个低风险任务。
+3. 默认最多 5 次设防。
+4. 默认 45 回合后作为强闯止损阈值，HIGH/PUNISHER 更早止损。
 5. 高价值资源优先，低价值资源过滤。
 6. 通过资源、任务、守卫、处理点同时拉扯对手。
 
@@ -41,9 +41,9 @@ java -jar target/l5-leaderboard-champion-1.0.0-SNAPSHOT.jar \
 ## 可调强度
 
 ```bash
-OFFICIAL_L5_MAX_GUARD_ATTEMPTS=3
-OFFICIAL_L5_MAX_TASK_CLAIMS=3
-OFFICIAL_L5_FORCE_PASS_AFTER_ROUND=60
+OFFICIAL_L5_MAX_GUARD_ATTEMPTS=6
+OFFICIAL_L5_MAX_TASK_CLAIMS=7
+OFFICIAL_L5_FORCE_PASS_AFTER_ROUND=40
 ```
 
 ```bash

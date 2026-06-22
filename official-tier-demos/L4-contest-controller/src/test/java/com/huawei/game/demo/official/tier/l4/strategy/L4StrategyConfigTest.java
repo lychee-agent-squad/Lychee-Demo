@@ -7,15 +7,16 @@ import org.junit.jupiter.api.Test;
 
 class L4StrategyConfigTest {
     @Test
-    void defaultsAreConservativeButStillBlockOpponents() {
+    void defaultsApplyRaisedPressureAgainstGeneratedDemos() {
         L4StrategyConfig config = L4StrategyConfig.defaultConfig();
 
         assertThat(config.intensity()).isEqualTo(Intensity.NORMAL);
-        assertThat(config.keyGuardNodes()).containsExactly("S10", "S11", "S13", "S14");
-        assertThat(config.maxGuardAttempts()).isEqualTo(3);
+        assertThat(config.keyGuardNodes()).containsExactly("S03", "S07", "S10", "S11", "S13", "S14");
+        assertThat(config.maxGuardAttempts()).isEqualTo(4);
         assertThat(config.guardGoodFruit()).isEqualTo(1);
         assertThat(config.minGoodFruitToGuard()).isEqualTo(2);
-        assertThat(config.maxTaskClaims()).isEqualTo(3);
+        assertThat(config.maxTaskClaims()).isEqualTo(5);
+        assertThat(config.forcePassAfterRound()).isEqualTo(50);
         assertThat(config.detourGuardEnabled()).isTrue();
     }
 

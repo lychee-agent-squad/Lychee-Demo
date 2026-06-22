@@ -4,9 +4,9 @@ L4 是官方阶梯 demo 的多点控制关。它在 L3 的任务和资源经济�
 
 ## 策略摘要
 
-1. 默认领取 3 个低风险任务。
-2. 默认最多 3 次设防。
-3. 更早允许 `FORCED_PASS`，减少被守卫拖死的概率。
+1. 默认领取 5 个低风险任务。
+2. 默认最多 4 次设防。
+3. 默认强闯阈值提前到 50 回合，减少被守卫拖死的概率。
 4. 通过资源、处理点、守卫三类对象制造多点压力。
 5. 如果冲突失败，立即回主线完赛。
 
@@ -40,9 +40,9 @@ java -jar target/l4-contest-controller-1.0.0-SNAPSHOT.jar \
 ## 可调强度
 
 ```bash
-OFFICIAL_L4_MAX_GUARD_ATTEMPTS=3
-OFFICIAL_L4_MAX_TASK_CLAIMS=3
-OFFICIAL_L4_FORCE_PASS_AFTER_ROUND=60
+OFFICIAL_L4_MAX_GUARD_ATTEMPTS=5
+OFFICIAL_L4_MAX_TASK_CLAIMS=6
+OFFICIAL_L4_FORCE_PASS_AFTER_ROUND=45
 ```
 
 ```bash
