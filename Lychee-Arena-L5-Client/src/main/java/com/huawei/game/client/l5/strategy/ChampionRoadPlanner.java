@@ -15,6 +15,8 @@ class ChampionRoadPlanner {
     private final RoutePlanner routePlanner = new RoutePlanner(new TaskPlanner());
     private final Set<String> completedProcesses = new HashSet<>();
     private final Map<String, Integer> submittedProcessRounds = new HashMap<>();
+    private static final int SCORE_RECOVERY_TARGET = 90;
+    private static final int SCORE_RECOVERY_CUTOFF_ROUND = 335;
 
     ActionCommand plan(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
                        WindowObjectiveMemory windowMemory) {
@@ -66,7 +68,11 @@ class ChampionRoadPlanner {
         }
         if ("S05".equals(current)) {
             ActionCommand process = processOnce(snapshot, self, "S05", "WATER_TRANSFER");
-            return process == null ? moveToward(snapshot, self, "S09", config) : process;
+            if (process != null) {
+                return process;
+            }
+            String scoreTarget = scoreRecoveryTarget(snapshot, self);
+            return moveToward(snapshot, self, scoreTarget == null ? "S09" : scoreTarget, config);
         }
         if ("S03".equals(current)) {
             ActionCommand action = roadTaskAndIceBox(snapshot, self, windowMemory);
@@ -74,13 +80,25 @@ class ChampionRoadPlanner {
         }
         if ("S07".equals(current)) {
             ActionCommand action = roadTaskAndHorse(snapshot, self, windowMemory);
-            return action == null ? moveToward(snapshot, self, "S09", config) : action;
+            if (action != null) {
+                return action;
+            }
+            if (shouldRecoverScore(snapshot, self) && hasOpenScoreTaskAt(snapshot, self, "S08")) {
+                return moveToward(snapshot, self, "S08", config);
+            }
+            return moveToward(snapshot, self, "S09", config);
+        }
+        if ("S08".equals(current)) {
+            return moveToward(snapshot, self, "S10", config);
         }
         if ("S09".equals(current)) {
             ActionCommand action = fastHorseAtS09(snapshot, self, windowMemory);
             return action == null ? moveDirect(snapshot, self, "S10") : action;
         }
         if ("S10".equals(current)) {
+            if (shouldRecoverScore(snapshot, self) && hasOpenScoreTaskAt(snapshot, self, "S08")) {
+                return moveDirect(snapshot, self, "S08");
+            }
             return moveDirect(snapshot, self, "S11");
         }
         if ("S11".equals(current)) {
@@ -109,11 +127,8 @@ class ChampionRoadPlanner {
         }
         JSONObject best = null;
         for (JSONObject task : snapshot.getTasks()) {
-            if (task == null
-                    || !self.getCurrentNodeId().equals(task.getString("nodeId"))
-                    || task.getBooleanValue("completed")
-                    || task.getBooleanValue("failed")
-                    || !task.getBooleanValue("active")
+            if (!isOpenTaskForSelf(snapshot, self, task)
+                    || !canStartTaskFromCurrent(snapshot, self, task)
                     || !isDirectClaimTask(task)
                     || isImplicitFastHorseTaskBlocked(task, self)
                     || !hasRequiredFreshness(task, self)
@@ -135,6 +150,19 @@ class ChampionRoadPlanner {
         return "S09".equals(task.getString("nodeId"))
                 && "CLAIM_TASK".equals(task.getString("processType"))
                 && !self.hasResource("FAST_HORSE");
+    }
+
+    private boolean canStartTaskFromCurrent(GameSnapshot snapshot, PlayerState self, JSONObject task) {
+        String nodeId = task.getString("nodeId");
+        if (self.getCurrentNodeId().equals(nodeId)) {
+            return true;
+        }
+        if (!"CLEAR_OBSTACLE".equals(task.getString("processType"))) {
+            return false;
+        }
+        JSONObject node = snapshot.node(nodeId);
+        return node != null && node.getBooleanValue("hasObstacle")
+                && snapshot.neighbors(self.getCurrentNodeId()).contains(nodeId);
     }
 
     private boolean hasRequiredFreshness(JSONObject task, PlayerState self) {
@@ -310,20 +338,52 @@ class ChampionRoadPlanner {
 
     private JSONObject openTaskAt(GameSnapshot snapshot, PlayerState self, String nodeId) {
         for (JSONObject task : snapshot.getTasks()) {
-            if (task == null
-                    || !nodeId.equals(task.getString("nodeId"))
-                    || task.getBooleanValue("completed")
-                    || task.getBooleanValue("failed")
-                    || !task.getBooleanValue("active")) {
-                continue;
-            }
-            int owner = task.getIntValue("ownerPlayerId");
-            if (owner != 0 && owner != self.getPlayerId()) {
+            if (!nodeId.equals(task.getString("nodeId"))
+                    || !isOpenTaskForSelf(snapshot, self, task)) {
                 continue;
             }
             return task;
         }
         return null;
+    }
+
+    private String scoreRecoveryTarget(GameSnapshot snapshot, PlayerState self) {
+        if (!shouldRecoverScore(snapshot, self)) {
+            return null;
+        }
+        if (hasOpenScoreTaskAt(snapshot, self, "S07")) {
+            return "S07";
+        }
+        if (hasOpenScoreTaskAt(snapshot, self, "S08")) {
+            return "S08";
+        }
+        return null;
+    }
+
+    private boolean shouldRecoverScore(GameSnapshot snapshot, PlayerState self) {
+        return !self.isVerified()
+                && self.getTaskScore() < SCORE_RECOVERY_TARGET
+                && snapshot.getRound() < SCORE_RECOVERY_CUTOFF_ROUND;
+    }
+
+    private boolean hasOpenScoreTaskAt(GameSnapshot snapshot, PlayerState self, String nodeId) {
+        JSONObject task = openTaskAt(snapshot, self, nodeId);
+        return task != null && task.getIntValue("score") >= 15;
+    }
+
+    private boolean isOpenTaskForSelf(GameSnapshot snapshot, PlayerState self, JSONObject task) {
+        if (task == null
+                || task.getBooleanValue("completed")
+                || task.getBooleanValue("failed")
+                || !task.getBooleanValue("active")) {
+            return false;
+        }
+        int expireRound = task.getIntValue("expireRound");
+        if (expireRound > 0 && snapshot.getRound() >= expireRound) {
+            return false;
+        }
+        int owner = task.getIntValue("ownerPlayerId");
+        return owner == 0 || owner == self.getPlayerId();
     }
 
     private void rememberCompletedProcesses(GameSnapshot snapshot, PlayerState self) {

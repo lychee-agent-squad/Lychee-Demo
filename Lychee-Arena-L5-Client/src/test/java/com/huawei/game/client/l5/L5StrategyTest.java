@@ -1356,6 +1356,39 @@ class L5StrategyTest {
     }
 
     @Test
+    void l5DetoursFromWaterTransferToS07WhenSecondTaskIsNeeded() {
+        GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
+                edge("S05", "S09", 48, "WATER"),
+                edge("S05", "S07", 46, "BRANCH"),
+                edge("S07", "S08", 42, "MOUNTAIN"),
+                edge("S08", "S10", 46, "BRANCH"),
+                edge("S09", "S10", 40, "ROAD"),
+                edge("S10", "S11", 36, "ROAD"),
+                edge("S11", "S12", 20, "ROAD"),
+                edge("S12", "S13", 25, "ROAD"),
+                edge("S13", "S14", 18, "ROAD"),
+                edge("S14", "S15", 10, "ROAD")),
+                "S05", false, false, null, self -> self.put("taskScore", 30));
+        snapshot.updateInquire(inquireWithEvents(processCompleteEvent("P_S05", 2002, "S05", "WATER_TRANSFER")));
+        snapshot.setRound(150);
+        JSONObject task = new JSONObject();
+        task.put("taskId", "T_004");
+        task.put("nodeId", "S07");
+        task.put("processType", "STATION_PROCESS");
+        task.put("active", true);
+        task.put("completed", false);
+        task.put("failed", false);
+        task.put("score", 30);
+        task.put("expireRound", 320);
+        snapshot.getTasks().add(task);
+
+        ActionCommand action = new L5Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+    }
+
+    @Test
     void l5SkipsLowValueDockResourcesAfterFirstWaterTaskAndKeepsMoving() {
         GameSnapshot snapshot = snapshotAtWithStart(startWithWeightedEdges(
                 edge("S04", "S05", 44, "WATER"),
