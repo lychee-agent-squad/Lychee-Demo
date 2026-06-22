@@ -22,24 +22,9 @@ import java.util.Optional;
 import java.util.Set;
 
 public final class L5LeaderboardChampionAgent implements DemoAgent {
-    private static final String DEFAULT_TARGET_GATE_NODE_ID = "S14";
-    private static final String DEFAULT_DESTINATION_NODE_ID = "S15";
-    private static final String EVENT_ACTION_REJECTED = "ACTION_REJECTED";
-    private static final String EVENT_GUARD_BREAK = "GUARD_BREAK";
-    private static final String EVENT_FORCED_PASS = "FORCED_PASS";
-    private static final String EVENT_NODE_ENTER = "NODE_ENTER";
-    private static final String EVENT_PROCESS_COMPLETE = "PROCESS_COMPLETE";
-    private static final String EVENT_RESOURCE_CLAIM = "RESOURCE_CLAIM";
-    private static final String EVENT_RESOURCE_USE = "RESOURCE_USE";
-    private static final String ERROR_MOVE_BLOCKED_BY_GUARD = "MOVE_BLOCKED_BY_GUARD";
-    private static final String ERROR_PROCESS_REQUIRED = "PROCESS_REQUIRED";
-    private static final String INFERRED_ENEMY_CAMP = "INFERRED_ENEMY";
-    private static final String ACTION_MOVE = "MOVE";
-    private static final String RESOURCE_FAST_HORSE = "FAST_HORSE";
-    private static final String RESOURCE_SHORT_HORSE = "SHORT_HORSE";
-    private static final String EFFECT_MOVE_MULTIPLIER = "MOVE_MULTIPLIER";
-    private static final String RESOURCE_RUSH_SPEED = "RUSH_SPEED";
-    private static final int INFERRED_GUARD_DEFENSE = 1;
+    private static final String FAST_HORSE_RESOURCE_TYPE = "FAST_HORSE";
+    private static final String RESOURCE_BACKED_TASK_NODE_ID = "S09";
+    private static final String RESOURCE_BACKED_TASK_PROCESS_TYPE = "CLAIM_TASK";
 
     private final int playerId;
     private final LeaderboardChampionStrategy strategy;
@@ -47,8 +32,19 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
     private final Set<String> processedProcessNodes = new HashSet<>();
     private final Set<String> processRequiredNodes = new HashSet<>();
     private final Set<String> inferredEnemyGuardNodes = new HashSet<>();
+    private final Set<String> skippedResourceNodes = new HashSet<>();
+    private final Set<String> failedTaskIds = new HashSet<>();
+    private final Map<String, Set<String>> skippedResourceTypesByNode = new HashMap<>();
     private final Map<String, Integer> knownResourceInventory = new HashMap<>();
     private String lastMoveTargetNodeId;
+    private String lastSubmittedAction;
+    private String lastClaimTaskId;
+    private String lastClaimTaskNodeId;
+    private String lastClaimTaskProcessType;
+    private String lastResourceContestNodeId;
+    private String lastResourceContestResourceType;
+    private String lastSubmittedResourceType;
+    private boolean taskClaimsClosedAfterResourceFailure;
     private MapGraph graph = new MapGraph();
 
     public L5LeaderboardChampionAgent(int playerId, L5StrategyConfig config) {
@@ -63,8 +59,19 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
         processedProcessNodes.clear();
         processRequiredNodes.clear();
         inferredEnemyGuardNodes.clear();
+        skippedResourceNodes.clear();
+        failedTaskIds.clear();
+        skippedResourceTypesByNode.clear();
         knownResourceInventory.clear();
         lastMoveTargetNodeId = null;
+        lastSubmittedAction = null;
+        lastClaimTaskId = null;
+        lastClaimTaskNodeId = null;
+        lastClaimTaskProcessType = null;
+        lastResourceContestNodeId = null;
+        lastResourceContestResourceType = null;
+        lastSubmittedResourceType = null;
+        taskClaimsClosedAfterResourceFailure = false;
         addEdges(edgesFrom(startData));
     }
 
@@ -75,11 +82,15 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
         rememberProcessRequiredRejections(feedback, currentSelfNode(inquireData));
         rememberProcessCompletions(feedback);
         rememberResourceEvents(feedback);
+        rememberResourceContestStopLoss(feedback);
+        rememberTaskResourceFailures(feedback);
+        rememberSuccessfulResourceBackedTaskClaim();
+        rememberResourceUseFailures(feedback);
         rememberGuardResolutionEvents(feedback);
         rememberMoveBlockedByGuardRejections(feedback);
         WorldState world = toWorldState(inquireData);
         Decision decision = strategy.decide(world);
-        rememberSubmittedMoveTarget(decision);
+        rememberSubmittedAction(decision, world);
         return ProtocolMessages.action(
                 world.matchId(),
                 playerId,
@@ -105,8 +116,12 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
         return WorldState.builder()
                 .matchId(inquireData.getString("matchId"))
                 .round(inquireData.getIntValue("round"))
-                .targetGateNodeId(textOrDefault(inquireData, "targetGateNodeId", DEFAULT_TARGET_GATE_NODE_ID))
-                .destinationNodeId(textOrDefault(inquireData, "destinationNodeId", DEFAULT_DESTINATION_NODE_ID))
+                .targetGateNodeId(inquireData.getString("targetGateNodeId") == null
+                        ? "S14"
+                        : inquireData.getString("targetGateNodeId"))
+                .destinationNodeId(inquireData.getString("destinationNodeId") == null
+                        ? "S15"
+                        : inquireData.getString("destinationNodeId"))
                 .graph(graph)
                 .nodes(toNodeStates(inquireData.getJSONArray("nodes")))
                 .self(self.orElse(null))
@@ -149,23 +164,38 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
             if (nodeId == null || nodeId.isBlank()) {
                 continue;
             }
+            Map<String, Integer> resourceStock = visibleResourceStock(nodeId, node.getJSONObject("resourceStock"));
             NodeState.Builder builder = NodeState.builder(nodeId)
                     .hasObstacle(node.getBooleanValue("hasObstacle") || node.getBooleanValue("blocked"))
                     .processRound(node.getIntValue("processRound"))
-                    .resourceStock(toResourceCounts(node.getJSONObject("resourceStock")));
+                    .resourceStock(resourceStock);
             Optional<GuardState> parsedGuard = parseGuard(node.getJSONObject("guard"));
             if (parsedGuard.isPresent()) {
-                builder.guard(parsedGuard.orElseThrow());
+                builder.guard(parsedGuard.get());
             } else if (inferredEnemyGuardNodes.contains(nodeId)) {
-                builder.guard(GuardState.enemy(INFERRED_ENEMY_CAMP, INFERRED_GUARD_DEFENSE));
+                builder.guard(GuardState.enemy("INFERRED_ENEMY", 1));
             }
             states.put(nodeId, builder.build());
         }
         return states;
     }
 
+    private Map<String, Integer> visibleResourceStock(String nodeId, JSONObject resourceStock) {
+        if (skippedResourceNodes.contains(nodeId)) {
+            return Map.of();
+        }
+        Map<String, Integer> resources = toResourceCounts(resourceStock);
+        Set<String> skippedTypes = skippedResourceTypesByNode.get(nodeId);
+        if (resources.isEmpty() || skippedTypes == null || skippedTypes.isEmpty()) {
+            return resources;
+        }
+        Map<String, Integer> visible = new HashMap<>(resources);
+        skippedTypes.forEach(visible::remove);
+        return visible;
+    }
+
     private List<TaskState> toTaskStates(JSONArray tasks) {
-        if (tasks == null) {
+        if (tasks == null || taskClaimsClosedAfterResourceFailure) {
             return List.of();
         }
         List<TaskState> states = new ArrayList<>();
@@ -176,6 +206,9 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
             }
             String taskId = task.getString("taskId");
             if (taskId == null || taskId.isBlank()) {
+                continue;
+            }
+            if (failedTaskIds.contains(taskId)) {
                 continue;
             }
             states.add(TaskState.builder(taskId)
@@ -217,10 +250,10 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
             }
             String type = firstText(buff, "resourceType", "type").orElse("");
             String effect = buff.getString("effectType");
-            if (RESOURCE_FAST_HORSE.equals(type)
-                    || RESOURCE_SHORT_HORSE.equals(type)
-                    || EFFECT_MOVE_MULTIPLIER.equals(effect)
-                    || RESOURCE_RUSH_SPEED.equals(type)) {
+            if ("FAST_HORSE".equals(type)
+                    || "SHORT_HORSE".equals(type)
+                    || "MOVE_MULTIPLIER".equals(effect)
+                    || "RUSH_SPEED".equals(type)) {
                 return true;
             }
         }
@@ -233,7 +266,7 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
         }
         for (int i = 0; i < events.size(); i++) {
             JSONObject event = events.getJSONObject(i);
-            if (event == null || !EVENT_PROCESS_COMPLETE.equals(event.getString("type"))) {
+            if (event == null || !"PROCESS_COMPLETE".equals(event.getString("type"))) {
                 continue;
             }
             JSONObject payload = event.getJSONObject("payload");
@@ -253,7 +286,7 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
         }
         for (int i = 0; i < events.size(); i++) {
             JSONObject event = events.getJSONObject(i);
-            if (event == null || !EVENT_ACTION_REJECTED.equals(event.getString("type"))) {
+            if (event == null || !"ACTION_REJECTED".equals(event.getString("type"))) {
                 if (event == null || event.getString("errorCode") == null) {
                     continue;
                 }
@@ -262,8 +295,8 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
             if (payload == null || payload.getIntValue("playerId") != playerId) {
                 continue;
             }
-            if (ERROR_PROCESS_REQUIRED.equals(payload.getString("errorCode"))) {
-                processRequiredNodes.add(currentNodeId.orElseThrow());
+            if ("PROCESS_REQUIRED".equals(payload.getString("errorCode"))) {
+                processRequiredNodes.add(currentNodeId.get());
             }
         }
     }
@@ -314,10 +347,130 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
             if (resourceType == null || resourceType.isBlank()) {
                 continue;
             }
-            if (EVENT_RESOURCE_CLAIM.equals(type)) {
+            if ("RESOURCE_CLAIM".equals(type)) {
                 knownResourceInventory.merge(resourceType, 1, Integer::sum);
-            } else if (EVENT_RESOURCE_USE.equals(type)) {
+            } else if ("RESOURCE_USE".equals(type)) {
                 knownResourceInventory.computeIfPresent(resourceType, (key, count) -> count > 1 ? count - 1 : null);
+            }
+        }
+    }
+
+    private void rememberResourceContestStopLoss(JSONArray events) {
+        if (events == null) {
+            return;
+        }
+        for (int i = 0; i < events.size(); i++) {
+            JSONObject event = events.getJSONObject(i);
+            if (event == null) {
+                continue;
+            }
+            JSONObject payload = event.getJSONObject("payload") == null ? event : event.getJSONObject("payload");
+            if (payload == null) {
+                continue;
+            }
+            rememberLastResourceContest(payload);
+            rememberResourceRetryLimit(payload);
+        }
+    }
+
+    private void rememberLastResourceContest(JSONObject payload) {
+        if (!"RESOURCE".equals(payload.getString("contestType"))) {
+            return;
+        }
+        boolean involvesSelf = payload.getIntValue("redPlayerId") == playerId
+                || payload.getIntValue("bluePlayerId") == playerId
+                || payload.getIntValue("initiatorPlayerId") == playerId
+                || payload.getIntValue("interruptedPlayerId") == playerId;
+        if (!involvesSelf) {
+            return;
+        }
+        firstText(payload, "targetNodeId", "nodeId").ifPresent(nodeId -> lastResourceContestNodeId = nodeId);
+        firstText(payload, "resourceType").ifPresent(resourceType -> lastResourceContestResourceType = resourceType);
+    }
+
+    private void rememberResourceRetryLimit(JSONObject payload) {
+        if (payload.getIntValue("playerId") != playerId) {
+            return;
+        }
+        String errorCode = payload.getString("errorCode");
+        if (!"WINDOW_DRAW_RETRY_LIMIT".equals(errorCode) && !"RESOURCE_NOT_ENOUGH".equals(errorCode)) {
+            return;
+        }
+        Optional<String> nodeId = firstText(payload, "targetNodeId", "nodeId")
+                .or(() -> Optional.ofNullable(lastResourceContestNodeId));
+        Optional<String> resourceType = firstText(payload, "resourceType")
+                .or(() -> Optional.ofNullable(lastResourceContestResourceType));
+        if (nodeId.isEmpty()) {
+            return;
+        }
+        if (resourceType.isPresent()) {
+            skippedResourceTypesByNode
+                    .computeIfAbsent(nodeId.get(), ignored -> new HashSet<>())
+                    .add(resourceType.get());
+        } else {
+            skippedResourceNodes.add(nodeId.get());
+        }
+    }
+
+    private void rememberTaskResourceFailures(JSONArray events) {
+        if (events == null || !"CLAIM_TASK".equals(lastSubmittedAction) || lastClaimTaskId == null) {
+            return;
+        }
+        for (int i = 0; i < events.size(); i++) {
+            JSONObject event = events.getJSONObject(i);
+            if (event == null) {
+                continue;
+            }
+            JSONObject payload = event.getJSONObject("payload") == null ? event : event.getJSONObject("payload");
+            if (payload == null || payload.getIntValue("playerId") != playerId) {
+                continue;
+            }
+            if ("RESOURCE_NOT_ENOUGH".equals(payload.getString("errorCode"))) {
+                failedTaskIds.add(lastClaimTaskId);
+                taskClaimsClosedAfterResourceFailure = true;
+                clearLastClaimTask();
+                clearLastSubmittedAction();
+                return;
+            }
+        }
+    }
+
+    private void rememberSuccessfulResourceBackedTaskClaim() {
+        if (!"CLAIM_TASK".equals(lastSubmittedAction) || lastClaimTaskId == null) {
+            return;
+        }
+        resourceConsumedByTask(lastClaimTaskNodeId, lastClaimTaskProcessType)
+                .ifPresent(this::consumeKnownResource);
+        clearLastClaimTask();
+        clearLastSubmittedAction();
+    }
+
+    private Optional<String> resourceConsumedByTask(String nodeId, String processType) {
+        if (RESOURCE_BACKED_TASK_NODE_ID.equals(nodeId)
+                && RESOURCE_BACKED_TASK_PROCESS_TYPE.equals(processType)
+                && knownResourceInventory.getOrDefault(FAST_HORSE_RESOURCE_TYPE, 0) > 0) {
+            return Optional.of(FAST_HORSE_RESOURCE_TYPE);
+        }
+        return Optional.empty();
+    }
+
+    private void rememberResourceUseFailures(JSONArray events) {
+        if (events == null || !"USE_RESOURCE".equals(lastSubmittedAction) || lastSubmittedResourceType == null) {
+            return;
+        }
+        for (int i = 0; i < events.size(); i++) {
+            JSONObject event = events.getJSONObject(i);
+            if (event == null) {
+                continue;
+            }
+            JSONObject payload = event.getJSONObject("payload") == null ? event : event.getJSONObject("payload");
+            if (payload == null || payload.getIntValue("playerId") != playerId) {
+                continue;
+            }
+            if ("RESOURCE_NOT_ENOUGH".equals(payload.getString("errorCode"))) {
+                knownResourceInventory.remove(lastSubmittedResourceType);
+                clearLastSubmittedAction();
+                return;
             }
         }
     }
@@ -335,7 +488,7 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
             if (payload == null || payload.getIntValue("playerId") != playerId) {
                 continue;
             }
-            if (!ERROR_MOVE_BLOCKED_BY_GUARD.equals(payload.getString("errorCode"))) {
+            if (!"MOVE_BLOCKED_BY_GUARD".equals(payload.getString("errorCode"))) {
                 continue;
             }
             firstText(payload, "targetNodeId", "nodeId")
@@ -358,23 +511,56 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
             if (payload == null || payload.getIntValue("playerId") != playerId) {
                 continue;
             }
-            if (EVENT_GUARD_BREAK.equals(type) || EVENT_FORCED_PASS.equals(type) || EVENT_NODE_ENTER.equals(type)) {
+            if ("GUARD_BREAK".equals(type) || "FORCED_PASS".equals(type) || "NODE_ENTER".equals(type)) {
                 firstText(payload, "targetNodeId", "nodeId").ifPresent(inferredEnemyGuardNodes::remove);
             }
         }
     }
 
-    private void rememberSubmittedMoveTarget(Decision decision) {
+    private void rememberSubmittedAction(Decision decision, WorldState world) {
         if (decision.actions().isEmpty()) {
             lastMoveTargetNodeId = null;
+            clearLastClaimTask();
+            clearLastSubmittedAction();
             return;
         }
         com.huawei.game.demo.official.tier.l5.protocol.RoleActionCommand action = decision.primaryAction();
-        if (ACTION_MOVE.equals(action.getAction()) && action.getTargetNodeId() != null && !action.getTargetNodeId().isBlank()) {
+        lastSubmittedAction = action.getAction();
+        lastSubmittedResourceType = "USE_RESOURCE".equals(action.getAction()) ? action.getResourceType() : null;
+        if ("MOVE".equals(action.getAction()) && action.getTargetNodeId() != null && !action.getTargetNodeId().isBlank()) {
             lastMoveTargetNodeId = action.getTargetNodeId();
         } else {
             lastMoveTargetNodeId = null;
         }
+        if ("CLAIM_TASK".equals(action.getAction()) && action.getTaskId() != null && !action.getTaskId().isBlank()) {
+            lastClaimTaskId = action.getTaskId();
+            lastClaimTaskNodeId = null;
+            lastClaimTaskProcessType = null;
+            world.tasks().stream()
+                    .filter(task -> action.getTaskId().equals(task.taskId()))
+                    .findFirst()
+                    .ifPresent(task -> {
+                        lastClaimTaskNodeId = task.nodeId();
+                        lastClaimTaskProcessType = task.processType();
+                    });
+        } else if (!"WAIT".equals(action.getAction())) {
+            clearLastClaimTask();
+        }
+    }
+
+    private void consumeKnownResource(String resourceType) {
+        knownResourceInventory.computeIfPresent(resourceType, (key, count) -> count > 1 ? count - 1 : null);
+    }
+
+    private void clearLastClaimTask() {
+        lastClaimTaskId = null;
+        lastClaimTaskNodeId = null;
+        lastClaimTaskProcessType = null;
+    }
+
+    private void clearLastSubmittedAction() {
+        lastSubmittedAction = null;
+        lastSubmittedResourceType = null;
     }
 
     private Optional<GuardState> parseGuard(JSONObject guard) {
@@ -390,56 +576,41 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
             return;
         }
         for (int i = 0; i < edges.size(); i++) {
-            parseEdge(edges.getJSONObject(i)).ifPresent(this::addEdgeIfNew);
+            JSONObject edge = edges.getJSONObject(i);
+            if (edge == null) {
+                continue;
+            }
+            Optional<String> from = firstText(edge, "fromNode", "fromNodeId", "from");
+            Optional<String> to = firstText(edge, "toNode", "toNodeId", "to");
+            if (from.isEmpty() || to.isEmpty()) {
+                continue;
+            }
+            int distance = Math.max(1, edge.getIntValue("distance"));
+            boolean bidirectional = !edge.containsKey("bidirectional") || edge.getBooleanValue("bidirectional");
+            String edgeKey = from.get() + "->" + to.get() + ":" + distance + ":" + bidirectional;
+            if (!addedEdges.add(edgeKey)) {
+                continue;
+            }
+            if (bidirectional) {
+                graph.addBidirectionalEdge(from.get(), to.get(), distance);
+            } else {
+                graph.addDirectedEdge(from.get(), to.get(), distance);
+            }
         }
     }
 
     private JSONArray edgesFrom(JSONObject data) {
         if (data == null) {
-            return new JSONArray();
+            return null;
         }
         JSONObject map = data.getJSONObject("map");
         if (map != null && map.getJSONArray("edges") != null) {
             return map.getJSONArray("edges");
         }
-        JSONArray edges = data.getJSONArray("edges");
-        return edges == null ? new JSONArray() : edges;
-    }
-
-    private Optional<ParsedEdge> parseEdge(JSONObject edge) {
-        if (edge == null) {
-            return Optional.empty();
-        }
-        Optional<String> from = firstText(edge, "fromNode", "fromNodeId", "from");
-        Optional<String> to = firstText(edge, "toNode", "toNodeId", "to");
-        if (from.isEmpty() || to.isEmpty()) {
-            return Optional.empty();
-        }
-        int distance = Math.max(1, edge.getIntValue("distance"));
-        boolean bidirectional = !edge.containsKey("bidirectional") || edge.getBooleanValue("bidirectional");
-        return Optional.of(new ParsedEdge(from.orElseThrow(), to.orElseThrow(), distance, bidirectional));
-    }
-
-    private void addEdgeIfNew(ParsedEdge edge) {
-        if (!addedEdges.add(edge.key())) {
-            return;
-        }
-        if (edge.bidirectional()) {
-            graph.addBidirectionalEdge(edge.fromNodeId(), edge.toNodeId(), edge.distance());
-        } else {
-            graph.addDirectedEdge(edge.fromNodeId(), edge.toNodeId(), edge.distance());
-        }
-    }
-
-    private String textOrDefault(JSONObject object, String key, String defaultValue) {
-        String value = object.getString(key);
-        return value == null ? defaultValue : value;
+        return data.getJSONArray("edges");
     }
 
     private Optional<String> firstText(JSONObject object, String... keys) {
-        if (object == null) {
-            return Optional.empty();
-        }
         for (String key : keys) {
             String value = object.getString(key);
             if (value != null && !value.isBlank()) {
@@ -447,11 +618,5 @@ public final class L5LeaderboardChampionAgent implements DemoAgent {
             }
         }
         return Optional.empty();
-    }
-
-    private record ParsedEdge(String fromNodeId, String toNodeId, int distance, boolean bidirectional) {
-        private String key() {
-            return fromNodeId + "->" + toNodeId + ":" + distance + ":" + bidirectional;
-        }
     }
 }
