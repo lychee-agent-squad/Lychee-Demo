@@ -22,10 +22,16 @@ class RushPlanner {
     }
 
     ActionCommand planClosureBoost(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
-        if (!isRushAvailable(snapshot, self, config) || !shouldUseHighScoreClosureSpeed(self)) {
+        if (!isRushAvailable(snapshot, self, config)) {
             return null;
         }
-        return ActionCommand.rushSpeed();
+        if (shouldUseHighScoreClosureSpeed(self)) {
+            return ActionCommand.rushSpeed();
+        }
+        if (shouldUseClosureProtect(self)) {
+            return ActionCommand.rushProtect();
+        }
+        return null;
     }
 
     boolean shouldBindBreakOrder(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config, String bindAction) {
@@ -41,11 +47,19 @@ class RushPlanner {
     }
 
     private boolean shouldUseHighScoreClosureSpeed(PlayerState self) {
-        return self.getTaskScore() >= 80
+        return self.getTaskScore() >= 60
                 && !self.isVerified()
                 && self.getGoodFruit() >= 2
-                && self.getFreshness() >= 65.0D
+                && self.getFreshness() >= 60.0D
                 && !self.hasAnyBuff("FAST_HORSE", "SHORT_HORSE", "RUSH_SPEED");
+    }
+
+    private boolean shouldUseClosureProtect(PlayerState self) {
+        return self.getTaskScore() >= 50
+                && !self.isVerified()
+                && self.getGoodFruit() >= 1
+                && self.getFreshness() <= 68.0D
+                && !self.hasAnyBuff("RUSH_PROTECT");
     }
 
     private boolean isRushAvailable(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {

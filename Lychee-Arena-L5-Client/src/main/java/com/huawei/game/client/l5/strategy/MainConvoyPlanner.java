@@ -208,13 +208,21 @@ class MainConvoyPlanner {
 
     private boolean shouldDelayFinishForTaskScore(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
                                                   WindowObjectiveMemory windowMemory) {
+        if (self.getTaskScore() >= taskScoreTarget(config)
+                || snapshot.getRound() >= config.latestTaskRound) {
+            return false;
+        }
         if (self.getTaskScore() >= config.strongTaskScoreClosureThreshold
                 && snapshot.getRound() >= config.strongTaskScoreClosureRound) {
             return false;
         }
-        return self.getTaskScore() < config.minTaskScoreBeforeDeliveryClosure
+        return self.getTaskScore() < taskScoreTarget(config)
                 && snapshot.getRound() < config.hardDeliveryClosureRound
                 && routePlanner.chooseScoreTaskTarget(snapshot, self, config, windowMemory) != null;
+    }
+
+    private int taskScoreTarget(L5StrategyConfig config) {
+        return Math.max(config.minTaskScoreBeforeDeliveryClosure, config.targetTaskScoreBeforeDelivery);
     }
 
     private ActionCommand routeForMoreTaskScore(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,

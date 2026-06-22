@@ -6,7 +6,9 @@ import com.huawei.game.client.l5.model.ActionCommand;
 import com.huawei.game.client.l5.model.GameSnapshot;
 import com.huawei.game.client.l5.model.PlayerState;
 
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 class SquadPlanner {
@@ -20,7 +22,7 @@ class SquadPlanner {
         if (clear != null) {
             return clear;
         }
-        ActionCommand scout = scoutUpcomingS07HorseTask(snapshot, self);
+        ActionCommand scout = scoutUpcomingHorseTask(snapshot, self);
         if (scout != null) {
             return scout;
         }
@@ -36,7 +38,9 @@ class SquadPlanner {
         }
         if (snapshot.getRound() < 60 && self.getSquadAvailable() > 6) {
             for (String target : config.squadScoutTargets) {
-                if (snapshot.isNode(target)) {
+                String dispatchKey = "SCOUT:" + target;
+                if (snapshot.isNode(target) && !dispatchedTargets.contains(dispatchKey)) {
+                    dispatchedTargets.add(dispatchKey);
                     return ActionCommand.squadScout(target);
                 }
             }
@@ -44,32 +48,43 @@ class SquadPlanner {
         return null;
     }
 
-    private ActionCommand scoutUpcomingS07HorseTask(GameSnapshot snapshot, PlayerState self) {
+    private ActionCommand scoutUpcomingHorseTask(GameSnapshot snapshot, PlayerState self) {
         if (self.getSquadAvailable() <= 0
                 || snapshot.getRound() < 90
-                || snapshot.getRound() > 180
-                || dispatchedTargets.contains("SCOUT:S07")
-                || !isApproachingS07(self.getCurrentNodeId())
-                || !hasS07HorseRaceObjective(snapshot)) {
+                || snapshot.getRound() > 200) {
             return null;
         }
-        dispatchedTargets.add("SCOUT:S07");
-        return ActionCommand.squadScout("S07");
+        for (String target : horseRaceNodes()) {
+            String dispatchKey = "SCOUT:" + target;
+            if (dispatchedTargets.contains(dispatchKey)
+                    || !isApproachingHorseObjective(snapshot, self, target)
+                    || !hasHorseRaceObjective(snapshot, target)) {
+                continue;
+            }
+            dispatchedTargets.add(dispatchKey);
+            return ActionCommand.squadScout(target);
+        }
+        return null;
     }
 
-    private boolean isApproachingS07(String nodeId) {
-        return "S02".equals(nodeId) || "S03".equals(nodeId) || "S07".equals(nodeId);
+    private List<String> horseRaceNodes() {
+        return Arrays.asList("S09", "S04");
     }
 
-    private boolean hasS07HorseRaceObjective(GameSnapshot snapshot) {
-        JSONObject node = snapshot.node("S07");
+    private boolean isApproachingHorseObjective(GameSnapshot snapshot, PlayerState self, String targetNodeId) {
+        int distance = snapshot.hopDistance(self.getCurrentNodeId(), targetNodeId);
+        return distance != Integer.MAX_VALUE && distance <= 2;
+    }
+
+    private boolean hasHorseRaceObjective(GameSnapshot snapshot, String targetNodeId) {
+        JSONObject node = snapshot.node(targetNodeId);
         JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
         if (stock != null && stock.getIntValue("FAST_HORSE") > 0) {
             return true;
         }
         for (JSONObject task : snapshot.getTasks()) {
             if (task == null
-                    || !"S07".equals(task.getString("nodeId"))
+                    || !targetNodeId.equals(task.getString("nodeId"))
                     || task.getBooleanValue("completed")
                     || task.getBooleanValue("failed")
                     || !task.getBooleanValue("active")) {

@@ -9,15 +9,20 @@ import java.util.Map;
 public class L5StrategyConfig {
     public String gateNodeId = "S14";
     public String terminalNodeId = "S15";
-    public int rushMinRound = 390;
-    public int deliveryClosureRound = 105;
-    public int hardDeliveryClosureRound = 420;
+    public int rushMinRound = 360;
+    public int deliveryClosureRound = 80;
+    public int hardDeliveryClosureRound = 340;
     public int minTaskScoreBeforeDeliveryClosure = 90;
-    public int strongTaskScoreClosureThreshold = 80;
-    public int strongTaskScoreClosureRound = 300;
-    public double iceBoxFreshnessThreshold = 82.0D;
-    public double rushProtectFreshnessThreshold = 76.0D;
-    public double rushSpeedFreshnessFloor = 78.0D;
+    public int targetTaskScoreBeforeDelivery = 120;
+    public int latestTaskRound = 320;
+    public int strongTaskScoreClosureThreshold = 60;
+    public int strongTaskScoreClosureRound = 220;
+    public int preferredRouteTaskScoreThreshold = 25;
+    public int preferredRouteBucketBonus = 1100;
+    public List<String> preferredTaskRouteBuckets = new ArrayList<>(Arrays.asList("ROAD", "WATER", "MOUNTAIN"));
+    public double iceBoxFreshnessThreshold = 96.0D;
+    public double rushProtectFreshnessThreshold = 70.0D;
+    public double rushSpeedFreshnessFloor = 62.0D;
     public int guardExtraGoodFruit = 2;
     public int maxTaskDetourHops = 2;
     public int maxObjectiveDetourCost = 140;
@@ -29,10 +34,10 @@ public class L5StrategyConfig {
     public Map<String, Integer> routeTypeCostPercent = defaultRouteTypeCostPercent();
     public Map<String, Integer> resourceValue = defaultResourceValue();
     public List<String> resourcePriority = new ArrayList<>(Arrays.asList(
-            "FAST_HORSE", "ICE_BOX", "SHORT_HORSE", "PASS_TOKEN", "OFFICIAL_PERMIT", "INTEL", "BOAT_RIGHT"));
+            "FAST_HORSE", "SHORT_HORSE", "ICE_BOX", "PASS_TOKEN", "OFFICIAL_PERMIT", "INTEL", "BOAT_RIGHT"));
     public List<String> strategicGuardNodes = new ArrayList<>(Arrays.asList("S03", "S10", "S11", "S13"));
-    public List<String> squadClearTargets = new ArrayList<>(Arrays.asList("S06", "S08"));
-    public List<String> squadScoutTargets = new ArrayList<>(Arrays.asList("S10", "S11", "S14"));
+    public List<String> squadClearTargets = new ArrayList<>(Arrays.asList("S11", "S08", "S13", "S06"));
+    public List<String> squadScoutTargets = new ArrayList<>(Arrays.asList("S10", "S11", "S13", "S14"));
     public List<String> dockProcessTypes = new ArrayList<>(Arrays.asList("BOARD", "WATER_TRANSFER"));
     public List<String> normalProcessTypes = new ArrayList<>(Arrays.asList("TRANSFER", "PASS_TRANSFER", "PALACE_TRANSFER"));
     public List<String> highValueContestTypes = new ArrayList<>(Arrays.asList("GATE", "PASS", "DOCK", "TASK"));
@@ -67,18 +72,18 @@ public class L5StrategyConfig {
 
     private static Map<String, Integer> defaultRouteTypeCostPercent() {
         Map<String, Integer> costs = new LinkedHashMap<>();
-        costs.put("ROAD", 135);
-        costs.put("BRANCH", 160);
-        costs.put("WATER", 120);
-        costs.put("MOUNTAIN", 187);
+        costs.put("ROAD", 138);
+        costs.put("BRANCH", 155);
+        costs.put("WATER", 125);
+        costs.put("MOUNTAIN", 178);
         return costs;
     }
 
     private static Map<String, Integer> defaultResourceValue() {
         Map<String, Integer> values = new LinkedHashMap<>();
-        values.put("FAST_HORSE", 95);
-        values.put("ICE_BOX", 80);
-        values.put("SHORT_HORSE", 62);
+        values.put("FAST_HORSE", 120);
+        values.put("ICE_BOX", 55);
+        values.put("SHORT_HORSE", 90);
         values.put("PASS_TOKEN", 48);
         values.put("OFFICIAL_PERMIT", 42);
         values.put("BOAT_RIGHT", 34);

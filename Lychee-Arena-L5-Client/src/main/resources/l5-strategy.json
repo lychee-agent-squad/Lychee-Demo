@@ -1,15 +1,24 @@
 {
   "gateNodeId": "S14",
   "terminalNodeId": "S15",
-  "rushMinRound": 390,
-  "deliveryClosureRound": 105,
-  "hardDeliveryClosureRound": 420,
+  "rushMinRound": 360,
+  "deliveryClosureRound": 80,
+  "hardDeliveryClosureRound": 340,
   "minTaskScoreBeforeDeliveryClosure": 90,
-  "strongTaskScoreClosureThreshold": 80,
-  "strongTaskScoreClosureRound": 300,
-  "iceBoxFreshnessThreshold": 82.0,
-  "rushProtectFreshnessThreshold": 76.0,
-  "rushSpeedFreshnessFloor": 78.0,
+  "targetTaskScoreBeforeDelivery": 120,
+  "latestTaskRound": 320,
+  "strongTaskScoreClosureThreshold": 60,
+  "strongTaskScoreClosureRound": 220,
+  "preferredRouteTaskScoreThreshold": 25,
+  "preferredRouteBucketBonus": 1100,
+  "preferredTaskRouteBuckets": [
+    "ROAD",
+    "WATER",
+    "MOUNTAIN"
+  ],
+  "iceBoxFreshnessThreshold": 96.0,
+  "rushProtectFreshnessThreshold": 70.0,
+  "rushSpeedFreshnessFloor": 62.0,
   "guardExtraGoodFruit": 2,
   "maxTaskDetourHops": 2,
   "maxObjectiveDetourCost": 140,
@@ -19,15 +28,15 @@
   "obstacleRoutePenalty": 60,
   "enemyGuardRoutePenalty": 45,
   "routeTypeCostPercent": {
-    "ROAD": 135,
-    "BRANCH": 160,
-    "WATER": 120,
-    "MOUNTAIN": 187
+    "ROAD": 138,
+    "BRANCH": 155,
+    "WATER": 125,
+    "MOUNTAIN": 178
   },
   "resourceValue": {
-    "FAST_HORSE": 95,
-    "ICE_BOX": 80,
-    "SHORT_HORSE": 62,
+    "FAST_HORSE": 120,
+    "ICE_BOX": 55,
+    "SHORT_HORSE": 90,
     "PASS_TOKEN": 48,
     "OFFICIAL_PERMIT": 42,
     "INTEL": 20,
@@ -35,8 +44,8 @@
   },
   "resourcePriority": [
     "FAST_HORSE",
-    "ICE_BOX",
     "SHORT_HORSE",
+    "ICE_BOX",
     "PASS_TOKEN",
     "OFFICIAL_PERMIT",
     "INTEL",
@@ -49,12 +58,15 @@
     "S13"
   ],
   "squadClearTargets": [
-    "S06",
-    "S08"
+    "S11",
+    "S08",
+    "S13",
+    "S06"
   ],
   "squadScoutTargets": [
     "S10",
     "S11",
+    "S13",
     "S14"
   ],
   "dockProcessTypes": [

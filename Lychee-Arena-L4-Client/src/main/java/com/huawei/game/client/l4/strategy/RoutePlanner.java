@@ -30,6 +30,10 @@ class RoutePlanner {
     }
 
     String nextHop(GameSnapshot snapshot, String fromNodeId, String targetNodeId, L4StrategyConfig config) {
+        String preferredRouteHop = preferredRouteHop(snapshot, fromNodeId, targetNodeId, config);
+        if (preferredRouteHop != null) {
+            return preferredRouteHop;
+        }
         String preferredDeliveryHop = preferredDeliveryHop(snapshot, fromNodeId, targetNodeId, config);
         if (preferredDeliveryHop != null) {
             return preferredDeliveryHop;
@@ -49,6 +53,24 @@ class RoutePlanner {
         return null;
     }
 
+    private String preferredRouteHop(GameSnapshot snapshot, String fromNodeId, String targetNodeId,
+                                     L4StrategyConfig config) {
+        if (snapshot == null || fromNodeId == null || targetNodeId == null) {
+            return null;
+        }
+        List<String> route = config.preferredDeliveryRoute;
+        int currentIndex = route.indexOf(fromNodeId);
+        int targetIndex = route.indexOf(targetNodeId);
+        if (currentIndex < 0 || targetIndex <= currentIndex || currentIndex >= route.size() - 1) {
+            return null;
+        }
+        String next = route.get(currentIndex + 1);
+        if (snapshot.isObstacle(next) && hasOpenAlternative(snapshot, fromNodeId, next)) {
+            return null;
+        }
+        return snapshot.neighbors(fromNodeId).contains(next) ? next : null;
+    }
+
     private String preferredDeliveryHop(GameSnapshot snapshot, String fromNodeId, String targetNodeId,
                                         L4StrategyConfig config) {
         if (snapshot == null || fromNodeId == null || targetNodeId == null) {
@@ -63,6 +85,18 @@ class RoutePlanner {
             return null;
         }
         String next = route.get(currentIndex + 1);
+        if (snapshot.isObstacle(next) && hasOpenAlternative(snapshot, fromNodeId, next)) {
+            return null;
+        }
         return snapshot.neighbors(fromNodeId).contains(next) ? next : null;
+    }
+
+    private boolean hasOpenAlternative(GameSnapshot snapshot, String fromNodeId, String blockedPreferredHop) {
+        for (String neighbor : snapshot.neighbors(fromNodeId)) {
+            if (!neighbor.equals(blockedPreferredHop) && !snapshot.isObstacle(neighbor)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

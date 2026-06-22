@@ -10,9 +10,14 @@ public class L4StrategyConfig {
     public String gateNodeId = "S14";
     public String terminalNodeId = "S15";
     public int rushMinRound = 390;
-    public int deliveryClosureRound = 150;
-    public int hardDeliveryClosureRound = 420;
-    public int minTaskScoreBeforeDeliveryClosure = 90;
+    public int deliveryClosureRound = 80;
+    public int hardDeliveryClosureRound = 390;
+    public int minTaskScoreBeforeDeliveryClosure = 55;
+    public int targetTaskScoreBeforeDelivery = 80;
+    public int latestTaskRound = 390;
+    public int preferredRouteTaskScoreThreshold = 55;
+    public int preferredRouteBucketBonus = 900;
+    public List<String> preferredTaskRouteBuckets = new ArrayList<>(Arrays.asList("ROAD"));
     public List<String> preferredDeliveryRoute = new ArrayList<>(Arrays.asList(
             "S01", "S02", "S03", "S07", "S09", "S10", "S11", "S12", "S13", "S14", "S15"));
     public double iceBoxFreshnessThreshold = 82.0D;
@@ -67,10 +72,10 @@ public class L4StrategyConfig {
 
     private static Map<String, Integer> defaultRouteTypeCostPercent() {
         Map<String, Integer> costs = new LinkedHashMap<>();
-        costs.put("ROAD", 135);
-        costs.put("BRANCH", 160);
-        costs.put("WATER", 120);
-        costs.put("MOUNTAIN", 187);
+        costs.put("ROAD", 138);
+        costs.put("BRANCH", 155);
+        costs.put("WATER", 125);
+        costs.put("MOUNTAIN", 178);
         return costs;
     }
 

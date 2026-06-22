@@ -21,12 +21,21 @@ class ObjectivePlanner {
         if (self.isVerified()) {
             return config.terminalNodeId;
         }
+        if (shouldForceDeliveryTarget(snapshot, self, config)) {
+            return config.gateNodeId;
+        }
         String fallback = config.gateNodeId;
         int directCost = reachableCost(snapshot, self.getCurrentNodeId(), fallback, config);
         Candidate best = new Candidate(fallback, 0);
         best = better(best, bestTaskTarget(snapshot, self, config, directCost, fallback, windowMemory));
         best = better(best, bestResourceTarget(snapshot, self, config, directCost, fallback, windowMemory));
         return best.nodeId;
+    }
+
+    private boolean shouldForceDeliveryTarget(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
+        return self.getTaskScore() >= taskScoreTarget(config)
+                || snapshot.getRound() >= config.hardDeliveryClosureRound
+                || snapshot.getRound() >= config.latestTaskRound;
     }
 
     String chooseScoreTaskTarget(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
@@ -43,6 +52,9 @@ class ObjectivePlanner {
         Candidate best = null;
         for (JSONObject task : snapshot.getTasks()) {
             if (!taskIsOpenForSelf(task, self) || isWindowMemoryAvoided(windowMemory, task)) {
+                continue;
+            }
+            if (shouldSkipNonPreferredRouteBucket(snapshot, self, config, windowMemory, task)) {
                 continue;
             }
             String nodeId = task.getString("nodeId");
@@ -65,6 +77,7 @@ class ObjectivePlanner {
                 continue;
             }
             int value = task.getIntValue("score") * Math.max(1, config.taskScoreWeight)
+                    + routeBucketBias(task, self, config)
                     - detour * Math.max(0, config.objectiveDetourPenalty);
             best = better(best, positive(nodeId, value));
         }
@@ -74,7 +87,7 @@ class ObjectivePlanner {
     private Candidate bestScoreMilestoneTaskTarget(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
                                                    WindowObjectiveMemory windowMemory) {
         if (snapshot.isRushPhase() || self.isVerified()
-                || self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure
+                || self.getTaskScore() >= taskScoreTarget(config)
                 || snapshot.getRound() >= config.hardDeliveryClosureRound) {
             return null;
         }
@@ -83,6 +96,9 @@ class ObjectivePlanner {
         Candidate best = null;
         for (JSONObject task : snapshot.getTasks()) {
             if (!taskIsOpenForSelf(task, self) || isWindowMemoryAvoided(windowMemory, task)) {
+                continue;
+            }
+            if (shouldSkipNonPreferredRouteBucket(snapshot, self, config, windowMemory, task)) {
                 continue;
             }
             String nodeId = task.getString("nodeId");
@@ -104,9 +120,10 @@ class ObjectivePlanner {
                     ? toObjective + objectiveToGate
                     : Math.max(0, toObjective + objectiveToGate - directCost);
             int milestoneBonus = self.getTaskScore() + task.getIntValue("score")
-                    >= config.minTaskScoreBeforeDeliveryClosure ? config.taskScoreWeight * 8 : 0;
+                    >= taskScoreTarget(config) ? config.taskScoreWeight * 8 : 0;
             int value = task.getIntValue("score") * Math.max(1, config.taskScoreWeight)
                     + milestoneBonus
+                    + routeBucketBias(task, self, config)
                     - detour * Math.max(0, config.objectiveDetourPenalty)
                     - Math.max(0, toObjective);
             best = better(best, positive(nodeId, value));
@@ -269,6 +286,50 @@ class ObjectivePlanner {
 
     private boolean isWindowMemoryAvoided(WindowObjectiveMemory windowMemory, JSONObject task) {
         return windowMemory != null && windowMemory.shouldAvoidTask(task.getString("taskId"));
+    }
+
+    private boolean shouldSkipNonPreferredRouteBucket(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                                                      WindowObjectiveMemory windowMemory, JSONObject task) {
+        if (!shouldPreferRouteBucket(self, config) || isPreferredRouteBucket(task, config)) {
+            return false;
+        }
+        for (JSONObject candidate : snapshot.getTasks()) {
+            if (taskIsOpenForSelf(candidate, self)
+                    && !isWindowMemoryAvoided(windowMemory, candidate)
+                    && isPreferredRouteBucket(candidate, config)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private int routeBucketBias(JSONObject task, PlayerState self, L4StrategyConfig config) {
+        return shouldPreferRouteBucket(self, config) && isPreferredRouteBucket(task, config)
+                ? Math.max(0, config.preferredRouteBucketBonus)
+                : 0;
+    }
+
+    private boolean shouldPreferRouteBucket(PlayerState self, L4StrategyConfig config) {
+        return config.preferredTaskRouteBuckets != null
+                && !config.preferredTaskRouteBuckets.isEmpty()
+                && self.getTaskScore() < config.preferredRouteTaskScoreThreshold;
+    }
+
+    private int taskScoreTarget(L4StrategyConfig config) {
+        return Math.max(config.minTaskScoreBeforeDeliveryClosure, config.targetTaskScoreBeforeDelivery);
+    }
+
+    private boolean isPreferredRouteBucket(JSONObject task, L4StrategyConfig config) {
+        String routeBucket = task == null ? null : task.getString("routeBucket");
+        if (!hasText(routeBucket) || config.preferredTaskRouteBuckets == null) {
+            return false;
+        }
+        for (String preferred : config.preferredTaskRouteBuckets) {
+            if (routeBucket.equalsIgnoreCase(preferred)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean alreadyHasExclusiveResource(PlayerState self, String resourceType) {

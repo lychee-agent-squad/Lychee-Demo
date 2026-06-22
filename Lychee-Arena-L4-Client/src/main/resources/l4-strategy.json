@@ -2,9 +2,16 @@
   "gateNodeId": "S14",
   "terminalNodeId": "S15",
   "rushMinRound": 390,
-  "deliveryClosureRound": 150,
-  "hardDeliveryClosureRound": 420,
-  "minTaskScoreBeforeDeliveryClosure": 90,
+  "deliveryClosureRound": 80,
+  "hardDeliveryClosureRound": 390,
+  "minTaskScoreBeforeDeliveryClosure": 55,
+  "targetTaskScoreBeforeDelivery": 80,
+  "latestTaskRound": 390,
+  "preferredRouteTaskScoreThreshold": 55,
+  "preferredRouteBucketBonus": 900,
+  "preferredTaskRouteBuckets": [
+    "ROAD"
+  ],
   "preferredDeliveryRoute": [
     "S01",
     "S02",
@@ -78,10 +85,10 @@
     "TASK"
   ],
   "routeTypeCostPercent": {
-    "ROAD": 135,
-    "BRANCH": 160,
-    "WATER": 120,
-    "MOUNTAIN": 187
+    "ROAD": 138,
+    "BRANCH": 155,
+    "WATER": 125,
+    "MOUNTAIN": 178
   },
   "windowCardsByContestType": {
     "RESOURCE": ["YAN_DIE", "BING_ZHENG", "XIAN_GONG", "QIANG_XING"],

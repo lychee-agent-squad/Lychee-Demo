@@ -67,6 +67,11 @@ class MainConvoyPlanner {
             return process;
         }
 
+        ActionCommand strategicGuard = guardPlanner.plan(snapshot, self, config, null);
+        if (strategicGuard != null) {
+            return strategicGuard;
+        }
+
         ActionCommand heldResource = resourcePlanner.planHeldResource(snapshot, self, config);
         if (heldResource != null) {
             return heldResource;
@@ -90,6 +95,11 @@ class MainConvoyPlanner {
         ActionCommand resource = resourcePlanner.plan(snapshot, self, config, windowMemory);
         if (resource != null) {
             return resource;
+        }
+
+        ActionCommand preferredRoute = preferredRouteProgressAction(snapshot, self, config);
+        if (preferredRoute != null) {
+            return preferredRoute;
         }
 
         ActionCommand rush = rushPlanner.plan(snapshot, self, config);
@@ -159,9 +169,17 @@ class MainConvoyPlanner {
 
     private boolean shouldDelayFinishForTaskScore(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
                                                   WindowObjectiveMemory windowMemory) {
-        return self.getTaskScore() < config.minTaskScoreBeforeDeliveryClosure
+        if (self.getTaskScore() >= taskScoreTarget(config)
+                || snapshot.getRound() >= config.latestTaskRound) {
+            return false;
+        }
+        return self.getTaskScore() < taskScoreTarget(config)
                 && snapshot.getRound() < config.hardDeliveryClosureRound
                 && routePlanner.chooseScoreTaskTarget(snapshot, self, config, windowMemory) != null;
+    }
+
+    private int taskScoreTarget(L4StrategyConfig config) {
+        return Math.max(config.minTaskScoreBeforeDeliveryClosure, config.targetTaskScoreBeforeDelivery);
     }
 
     private ActionCommand routeForMoreTaskScore(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
@@ -202,7 +220,44 @@ class MainConvoyPlanner {
         return verify;
     }
 
+    private ActionCommand preferredRouteProgressAction(GameSnapshot snapshot, PlayerState self,
+                                                       L4StrategyConfig config) {
+        if (self.isVerified()
+                || config.preferredDeliveryRoute == null
+                || config.preferredDeliveryRoute.isEmpty()) {
+            return null;
+        }
+        int currentIndex = config.preferredDeliveryRoute.indexOf(self.getCurrentNodeId());
+        if (currentIndex < 0 || currentIndex >= config.preferredDeliveryRoute.size() - 1) {
+            return null;
+        }
+        String nextHop = config.preferredDeliveryRoute.get(currentIndex + 1);
+        if (!snapshot.neighbors(self.getCurrentNodeId()).contains(nextHop)) {
+            return null;
+        }
+        if (snapshot.isObstacle(nextHop) && hasOpenAlternative(snapshot, self.getCurrentNodeId(), nextHop)) {
+            return null;
+        }
+        ActionCommand guard = guardPlanner.plan(snapshot, self, config, nextHop);
+        if (guard != null) {
+            return guard;
+        }
+        if (snapshot.isObstacle(nextHop)) {
+            return ActionCommand.clear(nextHop);
+        }
+        return ActionCommand.move(nextHop);
+    }
+
     private boolean hasText(String value) {
         return value != null && !value.trim().isEmpty();
+    }
+
+    private boolean hasOpenAlternative(GameSnapshot snapshot, String fromNodeId, String blockedPreferredHop) {
+        for (String neighbor : snapshot.neighbors(fromNodeId)) {
+            if (!neighbor.equals(blockedPreferredHop) && !snapshot.isObstacle(neighbor)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

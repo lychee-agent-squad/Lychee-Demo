@@ -26,6 +26,9 @@ class TaskPlanner {
         if (config.terminalNodeId.equals(self.getCurrentNodeId())) {
             return null;
         }
+        if (shouldStopTakingTask(snapshot, self, config)) {
+            return null;
+        }
         if (opponentIsBusyAtSameNode(snapshot, self)) {
             return null;
         }
@@ -43,6 +46,7 @@ class TaskPlanner {
                 .filter(item -> hasEnoughTime(snapshot, item, 0))
                 .filter(item -> taskStartCostReady(item, self))
                 .filter(this::isDirectClaimTask)
+                .filter(item -> !shouldSkipCurrentNonPreferredRouteBucket(snapshot, self, config, item))
                 .filter(item -> windowMemory == null || !windowMemory.shouldAvoidTask(item.getString("taskId")))
                 .max(Comparator.comparingInt(item -> item.getIntValue("score")));
         return task.map(item -> ActionCommand.claimTask(item.getString("taskId"))).orElse(null);
@@ -51,8 +55,8 @@ class TaskPlanner {
     String bestDetourTarget(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
                             WindowObjectiveMemory windowMemory) {
         if (snapshot.isRushPhase()
-                || snapshot.getRound() >= config.deliveryClosureRound
-                || self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure
+                || snapshot.getRound() >= config.latestTaskRound
+                || self.getTaskScore() >= taskScoreTarget(config)
                 || self.isVerified()) {
             return null;
         }
@@ -62,6 +66,9 @@ class TaskPlanner {
         int bestScore = Integer.MIN_VALUE;
         for (JSONObject task : snapshot.getTasks()) {
             if (!taskIsOpenForObjective(task, self)) {
+                continue;
+            }
+            if (shouldSkipCurrentNonPreferredRouteBucket(snapshot, self, config, task)) {
                 continue;
             }
             if (windowMemory != null && windowMemory.shouldAvoidTask(task.getString("taskId"))) {
@@ -211,5 +218,48 @@ class TaskPlanner {
                 && self.getCurrentNodeId() != null
                 && self.getCurrentNodeId().equals(opponent.getCurrentNodeId())
                 && opponent.isBusy();
+    }
+
+    private boolean shouldSkipCurrentNonPreferredRouteBucket(GameSnapshot snapshot, PlayerState self,
+                                                             L4StrategyConfig config, JSONObject task) {
+        if (!shouldPreferRouteBucket(self, config) || isPreferredRouteBucket(task, config)) {
+            return false;
+        }
+        for (JSONObject candidate : snapshot.getTasks()) {
+            if (taskIsOpenForObjective(candidate, self) && isPreferredRouteBucket(candidate, config)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean shouldPreferRouteBucket(PlayerState self, L4StrategyConfig config) {
+        return config.preferredTaskRouteBuckets != null
+                && !config.preferredTaskRouteBuckets.isEmpty()
+                && self.getTaskScore() < config.preferredRouteTaskScoreThreshold;
+    }
+
+    private boolean shouldStopTakingTask(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
+        return snapshot.isRushPhase()
+                || self.isVerified()
+                || snapshot.getRound() >= config.latestTaskRound
+                || self.getTaskScore() >= taskScoreTarget(config);
+    }
+
+    private int taskScoreTarget(L4StrategyConfig config) {
+        return Math.max(config.minTaskScoreBeforeDeliveryClosure, config.targetTaskScoreBeforeDelivery);
+    }
+
+    private boolean isPreferredRouteBucket(JSONObject task, L4StrategyConfig config) {
+        String routeBucket = task == null ? null : task.getString("routeBucket");
+        if (routeBucket == null || routeBucket.trim().isEmpty() || config.preferredTaskRouteBuckets == null) {
+            return false;
+        }
+        for (String preferred : config.preferredTaskRouteBuckets) {
+            if (routeBucket.equalsIgnoreCase(preferred)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -15,6 +15,7 @@ class ProcessPlanner {
     private static final int PROCESS_CONFLICT_BACKOFF_ROUNDS = 18;
 
     private final Set<String> submittedProcesses = new HashSet<>();
+    private final Map<String, Integer> completedProcessRounds = new HashMap<>();
     private final Map<String, Integer> processConflictBackoffUntilRound = new HashMap<>();
     private String lastSubmittedProcessKey;
     private String lastSubmittedProcessNodeId;
@@ -33,9 +34,19 @@ class ProcessPlanner {
             return null;
         }
         String processKey = self.getCurrentNodeId() + ":" + processType;
+        rememberCompletedProcess(snapshot, self, processKey, processType);
+        forgetCompletedProcessAfterFreshNodeEntry(snapshot, self, processKey);
+        boolean processRequired = hasFreshProcessRequiredRejection(snapshot, self, processKey);
+        if (!processRequired && completedProcessRounds.containsKey(processKey)) {
+            processConflictBackoffUntilRound.remove(processKey);
+            return null;
+        }
         rememberSilentProcessStartFailure(snapshot, self, processKey);
         rememberProcessConflict(snapshot, self, processKey);
         if (opponentProcessingSameNode(snapshot, self)) {
+            return ActionCommand.waitAction();
+        }
+        if (opponentWaitingAtSameProcessNode(snapshot, self) && !isOwnProcessRetrySlot(snapshot, self)) {
             return ActionCommand.waitAction();
         }
         if (isProcessConflictBackoffActive(snapshot, processKey)) {
@@ -45,7 +56,8 @@ class ProcessPlanner {
             submittedProcesses.add(processKey);
             return processAction(snapshot, self, config, processType, processKey);
         }
-        if (hasProcessRequiredRejection(snapshot, self)) {
+        if (processRequired) {
+            completedProcessRounds.remove(processKey);
             submittedProcesses.add(processKey);
             return processAction(snapshot, self, config, processType, processKey);
         }
@@ -103,6 +115,18 @@ class ProcessPlanner {
         return "PROCESSING".equals(opponent.getState()) || "VERIFYING".equals(opponent.getState());
     }
 
+    private boolean opponentWaitingAtSameProcessNode(GameSnapshot snapshot, PlayerState self) {
+        PlayerState opponent = snapshot.getOpponent();
+        if (opponent == null || !self.getCurrentNodeId().equals(opponent.getCurrentNodeId())) {
+            return false;
+        }
+        String opponentState = opponent.getState();
+        return opponentState == null
+                || "IDLE".equals(opponentState)
+                || "WAITING".equals(opponentState)
+                || "RESTING".equals(opponentState);
+    }
+
     private boolean isProcessConflictBackoffActive(GameSnapshot snapshot, String processKey) {
         Integer backoffUntilRound = processConflictBackoffUntilRound.get(processKey);
         if (backoffUntilRound == null) {
@@ -132,6 +156,54 @@ class ProcessPlanner {
         return false;
     }
 
+    private void rememberCompletedProcess(GameSnapshot snapshot, PlayerState self, String processKey, String processType) {
+        for (JSONObject event : snapshot.getEvents()) {
+            if (event == null || !"PROCESS_COMPLETE".equals(event.getString("type"))) {
+                continue;
+            }
+            JSONObject payload = event.getJSONObject("payload");
+            if (payload == null || payload.getIntValue("playerId") != self.getPlayerId()) {
+                continue;
+            }
+            if (!self.getCurrentNodeId().equals(payload.getString("targetNodeId"))) {
+                continue;
+            }
+            String completedType = payload.getString("processType");
+            if (completedType != null && !completedType.equals(processType)) {
+                continue;
+            }
+            completedProcessRounds.put(processKey, snapshot.getRound());
+            processConflictBackoffUntilRound.remove(processKey);
+        }
+    }
+
+    private void forgetCompletedProcessAfterFreshNodeEntry(GameSnapshot snapshot, PlayerState self, String processKey) {
+        Integer completedRound = completedProcessRounds.get(processKey);
+        if (completedRound == null) {
+            return;
+        }
+        for (JSONObject event : snapshot.getEvents()) {
+            if (event == null || !"NODE_ENTER".equals(event.getString("type"))) {
+                continue;
+            }
+            JSONObject payload = event.getJSONObject("payload");
+            if (payload == null || payload.getIntValue("playerId") != self.getPlayerId()) {
+                continue;
+            }
+            if (!self.getCurrentNodeId().equals(payload.getString("nodeId"))) {
+                continue;
+            }
+            int eventRound = event.containsKey("round") ? event.getIntValue("round") : snapshot.getRound();
+            if (eventRound <= completedRound) {
+                continue;
+            }
+            completedProcessRounds.remove(processKey);
+            submittedProcesses.remove(processKey);
+            processConflictBackoffUntilRound.remove(processKey);
+            return;
+        }
+    }
+
     private ActionCommand processAction(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
                                         String processType, String processKey) {
         ActionCommand action = null;
@@ -148,7 +220,8 @@ class ProcessPlanner {
         return action;
     }
 
-    private boolean hasProcessRequiredRejection(GameSnapshot snapshot, PlayerState self) {
+    private boolean hasFreshProcessRequiredRejection(GameSnapshot snapshot, PlayerState self, String processKey) {
+        int completedRound = completedProcessRounds.getOrDefault(processKey, -1);
         for (JSONObject result : snapshot.getActionResults()) {
             if (result == null) {
                 continue;
@@ -158,7 +231,7 @@ class ProcessPlanner {
                 continue;
             }
             if ("PROCESS_REQUIRED".equals(result.getString("errorCode"))) {
-                return true;
+                return result.getIntValue("round") > completedRound;
             }
         }
         return false;

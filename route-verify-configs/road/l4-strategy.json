@@ -1,0 +1,100 @@
+{
+  "gateNodeId": "S14",
+  "terminalNodeId": "S15",
+  "rushMinRound": 390,
+  "deliveryClosureRound": 80,
+  "hardDeliveryClosureRound": 300,
+  "minTaskScoreBeforeDeliveryClosure": 25,
+  "preferredRouteTaskScoreThreshold": 25,
+  "preferredRouteBucketBonus": 900,
+  "preferredTaskRouteBuckets": [
+    "ROAD"
+  ],
+  "preferredDeliveryRoute": [
+    "S01",
+    "S02",
+    "S03",
+    "S07",
+    "S09",
+    "S10",
+    "S11",
+    "S12",
+    "S13",
+    "S14",
+    "S15"
+  ],
+  "iceBoxFreshnessThreshold": 82.0,
+  "rushProtectFreshnessThreshold": 76.0,
+  "rushSpeedFreshnessFloor": 78.0,
+  "guardExtraGoodFruit": 2,
+  "maxTaskDetourHops": 3,
+  "maxObjectiveDetourCost": 145,
+  "objectiveDetourPenalty": 2,
+  "taskScoreWeight": 30,
+  "taskExpireSafetyRounds": 4,
+  "obstacleRoutePenalty": 60,
+  "enemyGuardRoutePenalty": 45,
+  "resourceValue": {
+    "FAST_HORSE": 98,
+    "SHORT_HORSE": 66,
+    "ICE_BOX": 55,
+    "PASS_TOKEN": 48,
+    "OFFICIAL_PERMIT": 42,
+    "BOAT_RIGHT": 30,
+    "INTEL": 18
+  },
+  "resourcePriority": [
+    "FAST_HORSE",
+    "ICE_BOX",
+    "SHORT_HORSE",
+    "PASS_TOKEN",
+    "OFFICIAL_PERMIT",
+    "INTEL",
+    "BOAT_RIGHT"
+  ],
+  "strategicGuardNodes": [
+    "S03",
+    "S10",
+    "S11",
+    "S13"
+  ],
+  "squadClearTargets": [
+    "S06",
+    "S08"
+  ],
+  "squadScoutTargets": [
+    "S10",
+    "S11",
+    "S14"
+  ],
+  "dockProcessTypes": [
+    "BOARD",
+    "WATER_TRANSFER"
+  ],
+  "normalProcessTypes": [
+    "TRANSFER",
+    "PASS_TRANSFER",
+    "PALACE_TRANSFER"
+  ],
+  "highValueContestTypes": [
+    "GATE",
+    "PASS",
+    "DOCK",
+    "TASK"
+  ],
+  "routeTypeCostPercent": {
+    "ROAD": 135,
+    "BRANCH": 160,
+    "WATER": 120,
+    "MOUNTAIN": 187
+  },
+  "windowCardsByContestType": {
+    "RESOURCE": ["YAN_DIE", "BING_ZHENG", "XIAN_GONG", "QIANG_XING"],
+    "TASK": ["BING_ZHENG", "YAN_DIE", "XIAN_GONG", "QIANG_XING"],
+    "GATE": ["BING_ZHENG", "YAN_DIE", "XIAN_GONG", "QIANG_XING"],
+    "DOCK": ["BING_ZHENG", "QIANG_XING", "YAN_DIE", "XIAN_GONG"],
+    "PASS": ["BING_ZHENG", "YAN_DIE", "XIAN_GONG", "QIANG_XING"],
+    "OBSTACLE": ["BING_ZHENG", "XIAN_GONG", "YAN_DIE", "QIANG_XING"],
+    "DEFAULT": ["BING_ZHENG", "YAN_DIE", "XIAN_GONG", "QIANG_XING"]
+  }
+}
