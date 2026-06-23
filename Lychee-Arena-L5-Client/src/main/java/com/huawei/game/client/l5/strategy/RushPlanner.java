@@ -47,7 +47,7 @@ class RushPlanner {
     }
 
     private boolean shouldUseHighScoreClosureSpeed(PlayerState self) {
-        return self.getTaskScore() >= 60
+        return self.getTaskScore() >= 90
                 && !self.isVerified()
                 && self.getGoodFruit() >= 2
                 && self.getFreshness() >= 60.0D

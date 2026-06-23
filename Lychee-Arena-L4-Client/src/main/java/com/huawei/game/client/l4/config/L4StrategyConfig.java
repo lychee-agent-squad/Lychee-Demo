@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Map;
 
 public class L4StrategyConfig {
-    public String gateNodeId = "S14";
-    public String terminalNodeId = "S15";
+    public String gateNodeId = "";
+    public String terminalNodeId = "";
     public int rushMinRound = 390;
     public int deliveryClosureRound = 80;
     public int hardDeliveryClosureRound = 340;
@@ -33,9 +33,9 @@ public class L4StrategyConfig {
     public Map<String, Integer> resourceValue = defaultResourceValue();
     public List<String> resourcePriority = new ArrayList<>(Arrays.asList(
             "FAST_HORSE", "ICE_BOX", "SHORT_HORSE", "PASS_TOKEN", "OFFICIAL_PERMIT", "INTEL", "BOAT_RIGHT"));
-    public List<String> strategicGuardNodes = new ArrayList<>(Arrays.asList("S03", "S10", "S11", "S13"));
-    public List<String> squadClearTargets = new ArrayList<>(Arrays.asList("S06", "S08"));
-    public List<String> squadScoutTargets = new ArrayList<>(Arrays.asList("S10", "S11", "S14"));
+    public List<String> strategicGuardNodes = new ArrayList<>();
+    public List<String> squadClearTargets = new ArrayList<>();
+    public List<String> squadScoutTargets = new ArrayList<>();
     public List<String> dockProcessTypes = new ArrayList<>(Arrays.asList("BOARD", "WATER_TRANSFER"));
     public List<String> normalProcessTypes = new ArrayList<>(Arrays.asList("TRANSFER", "PASS_TRANSFER", "PALACE_TRANSFER"));
     public List<String> highValueContestTypes = new ArrayList<>(Arrays.asList("GATE", "PASS", "DOCK", "TASK"));

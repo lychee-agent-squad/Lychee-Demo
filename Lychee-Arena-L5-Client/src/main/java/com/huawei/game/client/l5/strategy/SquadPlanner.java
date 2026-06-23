@@ -6,7 +6,7 @@ import com.huawei.game.client.l5.model.ActionCommand;
 import com.huawei.game.client.l5.model.GameSnapshot;
 import com.huawei.game.client.l5.model.PlayerState;
 
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -54,7 +54,7 @@ class SquadPlanner {
                 || snapshot.getRound() > 200) {
             return null;
         }
-        for (String target : horseRaceNodes()) {
+        for (String target : horseRaceNodes(snapshot)) {
             String dispatchKey = "SCOUT:" + target;
             if (dispatchedTargets.contains(dispatchKey)
                     || !isApproachingHorseObjective(snapshot, self, target)
@@ -67,8 +67,14 @@ class SquadPlanner {
         return null;
     }
 
-    private List<String> horseRaceNodes() {
-        return Arrays.asList("S09", "S04");
+    private List<String> horseRaceNodes(GameSnapshot snapshot) {
+        List<String> targets = new ArrayList<>();
+        for (String nodeId : snapshot.getNodes().keySet()) {
+            if (hasHorseRaceObjective(snapshot, nodeId)) {
+                targets.add(nodeId);
+            }
+        }
+        return targets;
     }
 
     private boolean isApproachingHorseObjective(GameSnapshot snapshot, PlayerState self, String targetNodeId) {

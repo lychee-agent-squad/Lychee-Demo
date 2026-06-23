@@ -1,6 +1,6 @@
 {
-  "gateNodeId": "S14",
-  "terminalNodeId": "S15",
+  "gateNodeId": "",
+  "terminalNodeId": "",
   "rushMinRound": 390,
   "deliveryClosureRound": 80,
   "hardDeliveryClosureRound": 340,
@@ -43,21 +43,9 @@
     "INTEL",
     "BOAT_RIGHT"
   ],
-  "strategicGuardNodes": [
-    "S03",
-    "S10",
-    "S11",
-    "S13"
-  ],
-  "squadClearTargets": [
-    "S06",
-    "S08"
-  ],
-  "squadScoutTargets": [
-    "S10",
-    "S11",
-    "S14"
-  ],
+  "strategicGuardNodes": [],
+  "squadClearTargets": [],
+  "squadScoutTargets": [],
   "dockProcessTypes": [
     "BOARD",
     "WATER_TRANSFER"

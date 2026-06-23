@@ -38,6 +38,7 @@ public class L5Strategy implements ClientStrategy {
         if (self == null || self.isRetired() || self.isDelivered()) {
             return ActionCommand.waitAction();
         }
+        DynamicMapAdapter.apply(snapshot, config);
         windowMemory.observe(snapshot);
 
         ActionCommand windowAction = windowContestPlanner.plan(snapshot, self, config, windowMemory);
