@@ -49,9 +49,6 @@ class ProcessPlanner {
         if (opponentWaitingAtSameProcessNode(snapshot, self) && !isOwnProcessRetrySlot(snapshot, self)) {
             return ActionCommand.waitAction();
         }
-        if (!processRequired && shouldSkipOptionalTransferProcess(processType)) {
-            return null;
-        }
         if (isProcessConflictBackoffActive(snapshot, processKey)) {
             if (!isOwnProcessRetrySlot(snapshot, self)) {
                 return ActionCommand.waitAction();
@@ -74,12 +71,6 @@ class ProcessPlanner {
             submittedProcesses.add(processKey);
         }
         return processAction(snapshot, self, config, processType, processKey);
-    }
-
-    private boolean shouldSkipOptionalTransferProcess(String processType) {
-        return "TRANSFER".equals(processType)
-                || "BOARD".equals(processType)
-                || "WATER_TRANSFER".equals(processType);
     }
 
     private void rememberSilentProcessStartFailure(GameSnapshot snapshot, PlayerState self, String processKey) {

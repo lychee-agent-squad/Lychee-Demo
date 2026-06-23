@@ -1,4 +1,0 @@
-interface:
-  display_name: "Protocol Client Adapter"
-  short_description: "Adapt client code from protocol documents."
-  default_prompt: "Use this skill to adapt a client to a communication protocol from a Markdown, PDF, or text specification."

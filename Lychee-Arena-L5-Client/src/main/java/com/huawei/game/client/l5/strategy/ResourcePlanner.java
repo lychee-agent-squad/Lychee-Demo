@@ -98,8 +98,7 @@ class ResourcePlanner {
 
     private boolean shouldHoldHorseForReachableTaskStart(GameSnapshot snapshot, PlayerState self,
                                                          L5StrategyConfig config) {
-        if (self.getTaskScore() >= 50
-                || self.getTaskScore() >= taskScoreTarget(config)
+        if (self.getTaskScore() >= taskScoreTarget(config)
                 || (!self.hasResource("FAST_HORSE") && !self.hasResource("SHORT_HORSE"))) {
             return false;
         }
@@ -524,6 +523,14 @@ class ResourcePlanner {
 
     private boolean shouldSkipSpeedResourceForMainlineTaskRace(GameSnapshot snapshot, PlayerState self,
                                                                L5StrategyConfig config) {
+        if (hasReachableOpenHorseTask(snapshot, self)) {
+            return false;
+        }
+        if (snapshot.getRound() < config.hardDeliveryClosureRound
+                && self.getTaskScore() < taskScoreTarget(config)
+                && hasLocalSpeedResource(snapshot, self)) {
+            return false;
+        }
         if (self.getTaskScore() >= taskScoreTarget(config)
                 || !hasReachableOpenTaskWithScore(snapshot, self, 20, 2)) {
             return false;
@@ -547,6 +554,22 @@ class ResourcePlanner {
                 opponentDistance = Math.min(opponentDistance, snapshot.hopDistance(opponentNext, nodeId));
             }
             if (opponentDistance != Integer.MAX_VALUE && opponentDistance <= selfDistance + 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean hasLocalSpeedResource(GameSnapshot snapshot, PlayerState self) {
+        JSONObject node = snapshot.node(self.getCurrentNodeId());
+        JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
+        return stock != null
+                && (stock.getIntValue("FAST_HORSE") > 0 || stock.getIntValue("SHORT_HORSE") > 0);
+    }
+
+    private boolean hasReachableOpenHorseTask(GameSnapshot snapshot, PlayerState self) {
+        for (JSONObject task : snapshot.getTasks()) {
+            if (isReachableOpenHorseTask(snapshot, self, task)) {
                 return true;
             }
         }

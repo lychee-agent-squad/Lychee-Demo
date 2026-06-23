@@ -66,6 +66,10 @@ public class L5Strategy implements ClientStrategy {
         if (resourceType == null) {
             return null;
         }
+        if (self.getTaskScore() < config.minTaskScoreBeforeResourceRace
+                && hasOpenTaskAtCurrentNode(snapshot, self)) {
+            return null;
+        }
         PlayerState opponent = snapshot.getOpponent();
         String nodeId = self.getCurrentNodeId();
         if (nodeId.equals(opponent.getCurrentNodeId())) {
@@ -75,6 +79,23 @@ public class L5Strategy implements ClientStrategy {
             return ActionCommand.waitAction();
         }
         return null;
+    }
+
+    private boolean hasOpenTaskAtCurrentNode(GameSnapshot snapshot, PlayerState self) {
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !self.getCurrentNodeId().equals(task.getString("nodeId"))
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")
+                    || (task.containsKey("active") && !task.getBooleanValue("active"))) {
+                continue;
+            }
+            int ownerPlayerId = task.getIntValue("ownerPlayerId");
+            if (ownerPlayerId == 0 || ownerPlayerId == self.getPlayerId()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String contestedResourceType(GameSnapshot snapshot, PlayerState self) {

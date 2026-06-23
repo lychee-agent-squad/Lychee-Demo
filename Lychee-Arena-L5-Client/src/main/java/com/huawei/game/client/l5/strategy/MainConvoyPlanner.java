@@ -63,11 +63,6 @@ class MainConvoyPlanner {
             return task;
         }
 
-        ActionCommand process = processPlanner.plan(snapshot, self, config);
-        if (process != null) {
-            return process;
-        }
-
         ActionCommand heldResource = resourcePlanner.planHeldResource(snapshot, self, config);
         if (heldResource != null) {
             return heldResource;
@@ -79,6 +74,16 @@ class MainConvoyPlanner {
             return freshnessResource;
         }
 
+        ActionCommand speedResource = resourcePlanner.claimSpeedResourceAtCurrentNode(snapshot, self, config, windowMemory);
+        if (speedResource != null) {
+            return speedResource;
+        }
+
+        ActionCommand process = processPlanner.plan(snapshot, self, config);
+        if (process != null) {
+            return process;
+        }
+
         ActionCommand scoreTaskRoute = routeForMoreTaskScore(snapshot, self, config, windowMemory);
         if (scoreTaskRoute != null) {
             return scoreTaskRoute;
@@ -88,11 +93,6 @@ class MainConvoyPlanner {
                 snapshot, self, config, windowMemory);
         if (windowCostResource != null) {
             return windowCostResource;
-        }
-
-        ActionCommand speedResource = resourcePlanner.claimSpeedResourceAtCurrentNode(snapshot, self, config, windowMemory);
-        if (speedResource != null) {
-            return speedResource;
         }
 
         ActionCommand closureBoost = rushPlanner.planClosureBoost(snapshot, self, config);

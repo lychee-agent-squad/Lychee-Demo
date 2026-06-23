@@ -29,6 +29,9 @@ public class GameSnapshot {
     private final List<JSONObject> bounties = new ArrayList<>();
     private final List<JSONObject> events = new ArrayList<>();
     private final List<JSONObject> actionResults = new ArrayList<>();
+    private final List<JSONObject> activeWeather = new ArrayList<>();
+    private final List<JSONObject> forecastWeather = new ArrayList<>();
+    private final List<JSONObject> weatherSchedule = new ArrayList<>();
 
     public GameSnapshot(int selfPlayerId) {
         this.selfPlayerId = selfPlayerId;
@@ -65,6 +68,10 @@ public class GameSnapshot {
                     addEdge(to, from, edge);
                 }
             }
+        }
+        replaceObjectList(start.getJSONArray("weatherSchedule"), weatherSchedule);
+        if (weatherSchedule.isEmpty()) {
+            replaceObjectList(start.getJSONArray("weatherEvents"), weatherSchedule);
         }
     }
 
@@ -136,6 +143,11 @@ public class GameSnapshot {
         updateObjectList(inquire.getJSONArray("bounties"), bounties);
         updateObjectList(inquire.getJSONArray("events"), events);
         updateObjectList(inquire.getJSONArray("actionResults"), actionResults);
+        JSONObject weather = inquire.getJSONObject("weather");
+        if (weather != null) {
+            replaceObjectList(weather.getJSONArray("active"), activeWeather);
+            replaceObjectList(weather.getJSONArray("forecast"), forecastWeather);
+        }
     }
 
     public String nextHop(String fromNodeId, String targetNodeId) {
@@ -276,7 +288,14 @@ public class GameSnapshot {
         if (source == null) {
             return;
         }
+        replaceObjectList(source, target);
+    }
+
+    private void replaceObjectList(JSONArray source, List<JSONObject> target) {
         target.clear();
+        if (source == null) {
+            return;
+        }
         for (int i = 0; i < source.size(); i++) {
             JSONObject item = source.getJSONObject(i);
             if (item != null) {
@@ -372,6 +391,18 @@ public class GameSnapshot {
 
     public List<JSONObject> getActionResults() {
         return actionResults;
+    }
+
+    public List<JSONObject> getActiveWeather() {
+        return Collections.unmodifiableList(activeWeather);
+    }
+
+    public List<JSONObject> getForecastWeather() {
+        return Collections.unmodifiableList(forecastWeather);
+    }
+
+    public List<JSONObject> getWeatherSchedule() {
+        return Collections.unmodifiableList(weatherSchedule);
     }
 
     public static class EdgeInfo {
