@@ -25,6 +25,7 @@ public final class PlayerView {
     public final int squadAvailable;
     public final int totalScore;
     public final boolean breakOrderReady;
+    public final boolean moveBuffActive;
     public final Map<String, Integer> resources;
     public final Set<String> scoutedNodeIds;
 
@@ -45,8 +46,30 @@ public final class PlayerView {
         this.squadAvailable = j.getIntValue("squadAvailable");
         this.totalScore = j.getIntValue("totalScore");
         this.breakOrderReady = j.getBooleanValue("breakOrderReady");
+        this.moveBuffActive = parseMoveBuff(j.getJSONArray("buffs"));
         this.resources = parseResources(j.getJSONObject("resources"));
         this.scoutedNodeIds = parseSet(j.getJSONArray("scoutedNodeIds"), j.getJSONArray("scouted"));
+    }
+
+    private static boolean parseMoveBuff(JSONArray buffs) {
+        if (buffs == null) {
+            return false;
+        }
+        for (int i = 0; i < buffs.size(); i++) {
+            JSONObject b = buffs.getJSONObject(i);
+            if (b == null) {
+                continue;
+            }
+            String type = b.getString("type");
+            String resourceType = b.getString("resourceType");
+            String effect = b.getString("effectType");
+            if ("FAST_HORSE".equals(type) || "SHORT_HORSE".equals(type) || "RUSH_SPEED".equals(type)
+                    || "FAST_HORSE".equals(resourceType) || "SHORT_HORSE".equals(resourceType)
+                    || "MOVE_MULTIPLIER".equals(effect) || "MOVE_BUFF".equals(effect)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static PlayerView from(JSONObject j) {

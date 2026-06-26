@@ -43,6 +43,11 @@ public final class Memory {
             } else if ("ACTION_REJECTED".equals(type) || "INVALID_ACTION".equals(type)) {
                 // 短退避错峰即可（处理/宫门同站争夺由 SafetyNet 的让行避免，不靠长退避）。
                 rejectBackoffUntilRound = Math.max(rejectBackoffUntilRound, world.round + 1 + (myId % 8));
+                // 服务端要求重新处理本站（离站后又回到该处理站）→ 清掉本地"已处理"标记，下一拍重新 PROCESS。
+                if ("PROCESS_REQUIRED".equals(payload.getString("errorCode"))
+                        && world.me != null && has(world.me.currentNodeId)) {
+                    processedStations.remove(world.me.currentNodeId);
+                }
                 String resourceType = payload.getString("resourceType");
                 String node = payload.getString("targetNodeId");
                 String taskId = payload.getString("taskId");

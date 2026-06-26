@@ -12,7 +12,7 @@ public class PlayerState {
     private int playerId;
     private String teamId;
     private String state = "WAITING";
-    private String currentNodeId = "S01";
+    private String currentNodeId = "";
     private String nextNodeId;
     private String routeEdgeId;
     private String routeType;

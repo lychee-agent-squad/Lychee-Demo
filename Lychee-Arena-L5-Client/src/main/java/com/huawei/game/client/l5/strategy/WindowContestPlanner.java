@@ -54,7 +54,7 @@ class WindowContestPlanner {
 
     private String chooseAffordableCard(JSONObject contest, PlayerState self, L5StrategyConfig config,
                                         WindowObjectiveMemory windowMemory) {
-        String counter = chooseCounterCardAgainstExpectedBlue(contest, self, config);
+        String counter = chooseCounterCardAgainstExpectedOpponent(contest, self, config, windowMemory);
         if (counter != null) {
             return counter;
         }
@@ -69,22 +69,51 @@ class WindowContestPlanner {
         return null;
     }
 
-    private String chooseCounterCardAgainstExpectedBlue(JSONObject contest, PlayerState self, L5StrategyConfig config) {
-        if (!"RED".equals(self.getTeamId())) {
+    private String chooseCounterCardAgainstExpectedOpponent(JSONObject contest, PlayerState self,
+                                                            L5StrategyConfig config,
+                                                            WindowObjectiveMemory windowMemory) {
+        if ("DOCK".equals(contest.getString("contestType")) && canPay("XIAN_GONG", self)) {
+            return "XIAN_GONG";
+        }
+        if (shouldUsePermitCardForFastHorseContest(contest, self)) {
+            return "YAN_DIE";
+        }
+        if (shouldUseSafeFreshTributeAgainstAntiCounter(contest, self)) {
+            return "XIAN_GONG";
+        }
+        List<String> expectedCards = config.cardsFor(contest.getString("contestType"));
+        if (expectedCards.isEmpty()) {
             return null;
         }
-        List<String> blueCards = config.cardsFor(contest.getString("contestType"));
-        if (blueCards.isEmpty()) {
-            return null;
-        }
-        int blueOffset = Math.floorMod(Math.max(1, contest.getIntValue("roundIndex")), blueCards.size());
-        String expectedBlueCard = blueCards.get(blueOffset);
-        for (String counter : countersFor(expectedBlueCard)) {
+        int drawCount = windowMemory == null ? 0 : windowMemory.drawCount(contest);
+        int opponentOffset = Math.floorMod(Math.max(1, contest.getIntValue("roundIndex")) + drawCount,
+                expectedCards.size());
+        String expectedOpponentCard = expectedCards.get(opponentOffset);
+        for (String counter : countersFor(expectedOpponentCard)) {
             if (canPay(counter, self)) {
                 return counter;
             }
         }
         return null;
+    }
+
+    private boolean shouldUsePermitCardForFastHorseContest(JSONObject contest, PlayerState self) {
+        if (!"RESOURCE".equals(contest.getString("contestType"))
+                || !"FAST_HORSE".equals(contest.getString("resourceType"))) {
+            return false;
+        }
+        return canPay("YAN_DIE", self);
+    }
+
+    private boolean shouldUseSafeFreshTributeAgainstAntiCounter(JSONObject contest, PlayerState self) {
+        String contestType = contest.getString("contestType");
+        if (!"TASK".equals(contestType) && !"RESOURCE".equals(contestType)) {
+            return false;
+        }
+        if (!canPay("XIAN_GONG", self)) {
+            return false;
+        }
+        return !canPay("YAN_DIE", self) && !canPay("QIANG_XING", self);
     }
 
     private String[] countersFor(String card) {
@@ -109,8 +138,7 @@ class WindowContestPlanner {
         }
         int drawCount = windowMemory == null ? 0 : windowMemory.drawCount(contest);
         int roundIndex = Math.max(1, contest.getIntValue("roundIndex"));
-        int teamOffset = "BLUE".equals(self.getTeamId()) ? 1 : 0;
-        return Math.floorMod(drawCount + roundIndex - 1 + teamOffset, cardCount);
+        return Math.floorMod(drawCount + roundIndex - 1, cardCount);
     }
 
     private boolean canPay(String card, PlayerState self) {

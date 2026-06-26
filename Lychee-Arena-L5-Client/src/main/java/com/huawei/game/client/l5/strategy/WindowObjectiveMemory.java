@@ -58,7 +58,8 @@ class WindowObjectiveMemory {
 
     boolean shouldAvoidTask(String taskId) {
         String key = taskKey(taskId);
-        return drawCounts.getOrDefault(key, 0) >= DRAW_RETRY_LIMIT || lostTaskKeys.contains(key);
+        return drawCounts.getOrDefault(key, 0) >= DRAW_RETRY_LIMIT
+                || lostTaskKeys.contains(key);
     }
 
     boolean shouldAvoidResource(String nodeId, String resourceType) {

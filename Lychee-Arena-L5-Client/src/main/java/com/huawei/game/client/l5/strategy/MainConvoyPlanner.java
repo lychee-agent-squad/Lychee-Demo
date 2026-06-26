@@ -48,6 +48,11 @@ class MainConvoyPlanner {
             return ActionCommand.deliver();
         }
 
+        ActionCommand taskStartResource = resourcePlanner.claimTaskStartResourceAtCurrentNode(snapshot, self, windowMemory);
+        if (taskStartResource != null) {
+            return taskStartResource;
+        }
+
         ActionCommand timedTask = taskPlanner.planTimedAtCurrentNode(snapshot, self, config, windowMemory);
         if (timedTask != null) {
             return timedTask;
@@ -58,9 +63,20 @@ class MainConvoyPlanner {
             return task;
         }
 
-        ActionCommand taskStartResource = resourcePlanner.claimTaskStartResourceAtCurrentNode(snapshot, self, windowMemory);
-        if (taskStartResource != null) {
-            return taskStartResource;
+        ActionCommand heldResource = resourcePlanner.planHeldResource(snapshot, self, config);
+        if (heldResource != null) {
+            return heldResource;
+        }
+
+        ActionCommand freshnessResource = resourcePlanner.claimFreshnessResourceAtCurrentNode(
+                snapshot, self, config, windowMemory);
+        if (freshnessResource != null) {
+            return freshnessResource;
+        }
+
+        ActionCommand speedResource = resourcePlanner.claimSpeedResourceAtCurrentNode(snapshot, self, config, windowMemory);
+        if (speedResource != null) {
+            return speedResource;
         }
 
         ActionCommand process = processPlanner.plan(snapshot, self, config);
@@ -68,19 +84,20 @@ class MainConvoyPlanner {
             return process;
         }
 
-        ActionCommand heldResource = resourcePlanner.planHeldResource(snapshot, self, config);
-        if (heldResource != null) {
-            return heldResource;
-        }
-
-        ActionCommand speedResource = resourcePlanner.claimSpeedResourceAtCurrentNode(snapshot, self, windowMemory);
-        if (speedResource != null) {
-            return speedResource;
-        }
-
         ActionCommand scoreTaskRoute = routeForMoreTaskScore(snapshot, self, config, windowMemory);
         if (scoreTaskRoute != null) {
             return scoreTaskRoute;
+        }
+
+        ActionCommand windowCostResource = resourcePlanner.claimWindowCostResourceForUpcomingContest(
+                snapshot, self, config, windowMemory);
+        if (windowCostResource != null) {
+            return windowCostResource;
+        }
+
+        ActionCommand closureBoost = rushPlanner.planClosureBoost(snapshot, self, config);
+        if (closureBoost != null) {
+            return closureBoost;
         }
 
         ActionCommand lateGameClosure = lateGameClosureAction(snapshot, self, config, windowMemory);
@@ -197,9 +214,21 @@ class MainConvoyPlanner {
 
     private boolean shouldDelayFinishForTaskScore(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
                                                   WindowObjectiveMemory windowMemory) {
-        return self.getTaskScore() < config.minTaskScoreBeforeDeliveryClosure
+        if (self.getTaskScore() >= taskScoreTarget(config)
+                || snapshot.getRound() >= config.latestTaskRound) {
+            return false;
+        }
+        if (self.getTaskScore() >= config.strongTaskScoreClosureThreshold
+                && snapshot.getRound() >= config.strongTaskScoreClosureRound) {
+            return false;
+        }
+        return self.getTaskScore() < taskScoreTarget(config)
                 && snapshot.getRound() < config.hardDeliveryClosureRound
                 && routePlanner.chooseScoreTaskTarget(snapshot, self, config, windowMemory) != null;
+    }
+
+    private int taskScoreTarget(L5StrategyConfig config) {
+        return Math.max(config.minTaskScoreBeforeDeliveryClosure, config.targetTaskScoreBeforeDelivery);
     }
 
     private ActionCommand routeForMoreTaskScore(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,

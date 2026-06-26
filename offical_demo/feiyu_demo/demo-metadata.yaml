@@ -1,0 +1,45 @@
+demoId: feiyu_demo
+displayName: feiyu_demo
+persona: 基于官方 L6 骨架增强反镜像路线与动态地图角色识别的参赛级挑战 bot
+
+focusRules:
+  - CLAIM_TASK
+  - DELIVER
+  - WINDOW_CONTEST
+  - RUSH_SPEED
+  - USE_RESOURCE
+  - BREAK_GUARD
+  - ROUTE_COUNTER
+  - DYNAMIC_MAP_ROLES
+  - DOCK_COUNTER
+  - MIRROR_TASK_SKIP
+
+artifactId: feiyu_demo-java-client
+mainClass: com.huawei.game.demo.official.codex.CodexApexChallengerApplication
+runCommand: ./start.sh 6 127.0.0.1 30000
+
+defaultPlayerId: 6
+defaultPlayerName: feiyu_demo
+
+fallback:
+  maxNoProgressRounds: 40
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - D07-task-farmer
+  - D15-draw-denier
+  - D19-rush-finisher
+  - D20-grandmaster-hybrid
+
+expectedEvents:
+  - DELIVER_SUCCESS
+  - TASK_COMPLETE
+  - RESOURCE_CLAIM_SUCCESS
+  - WINDOW_CONTEST_START
+  - RUSH_TACTIC_USE
+
+mustFinish: true
+knownLimitations:
+  - 当前版本仍是启发式策略，不读取隐藏 seed，也不使用离线 replay 反推服务端内部状态
+  - 改图时需要继续提供 nodeType/type、processType、terminal、start 等节点语义字段；如果这些字段完全缺失，只能走旧公开地图兼容兜底
+  - 深度搜索会显著增加维护成本，暂不引入

@@ -79,6 +79,19 @@ class WindowObjectiveMemory {
         return false;
     }
 
+    boolean hasResolvedResourceAtNode(String nodeId) {
+        if (!hasText(nodeId)) {
+            return false;
+        }
+        String prefix = "RESOURCE:" + nodeId + ":";
+        for (String key : resolvedResourceKeys) {
+            if (key.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void rememberContestObject(JSONObject data) {
         String contestId = data.getString("contestId");
         String key = objectKey(data);

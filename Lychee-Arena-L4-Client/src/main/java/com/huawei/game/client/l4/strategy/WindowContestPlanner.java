@@ -54,6 +54,10 @@ class WindowContestPlanner {
 
     private String chooseAffordableCard(JSONObject contest, PlayerState self, L4StrategyConfig config,
                                         WindowObjectiveMemory windowMemory) {
+        String counter = chooseCounterCard(contest, self, config, windowMemory);
+        if (counter != null) {
+            return counter;
+        }
         List<String> cards = config.cardsFor(contest.getString("contestType"));
         int offset = rotatedOffset(contest, self, cards.size(), windowMemory);
         for (int i = 0; i < cards.size(); i++) {
@@ -65,14 +69,47 @@ class WindowContestPlanner {
         return null;
     }
 
+    private String chooseCounterCard(JSONObject contest, PlayerState self, L4StrategyConfig config,
+                                     WindowObjectiveMemory windowMemory) {
+        List<String> expectedCards = config.cardsFor(contest.getString("contestType"));
+        if (expectedCards.isEmpty()) {
+            return null;
+        }
+        int drawCount = windowMemory == null ? 0 : windowMemory.drawCount(contest);
+        int opponentOffset = Math.floorMod(Math.max(1, contest.getIntValue("roundIndex")) + drawCount,
+                expectedCards.size());
+        String expectedOpponentCard = expectedCards.get(opponentOffset);
+        for (String counter : countersFor(expectedOpponentCard)) {
+            if (canPay(counter, self)) {
+                return counter;
+            }
+        }
+        return canPay(expectedOpponentCard, self) ? expectedOpponentCard : null;
+    }
+
+    private String[] countersFor(String card) {
+        if ("BING_ZHENG".equals(card)) {
+            return new String[]{"XIAN_GONG"};
+        }
+        if ("XIAN_GONG".equals(card)) {
+            return new String[]{"QIANG_XING", "YAN_DIE"};
+        }
+        if ("QIANG_XING".equals(card)) {
+            return new String[]{"YAN_DIE", "BING_ZHENG"};
+        }
+        if ("YAN_DIE".equals(card)) {
+            return new String[]{"BING_ZHENG"};
+        }
+        return new String[0];
+    }
+
     private int rotatedOffset(JSONObject contest, PlayerState self, int cardCount, WindowObjectiveMemory windowMemory) {
         if (cardCount <= 0) {
             return 0;
         }
         int drawCount = windowMemory == null ? 0 : windowMemory.drawCount(contest);
         int roundIndex = Math.max(1, contest.getIntValue("roundIndex"));
-        int teamOffset = "BLUE".equals(self.getTeamId()) ? 1 : 0;
-        return Math.floorMod(drawCount + roundIndex - 1 + teamOffset, cardCount);
+        return Math.floorMod(drawCount + roundIndex - 1, cardCount);
     }
 
     private boolean canPay(String card, PlayerState self) {
