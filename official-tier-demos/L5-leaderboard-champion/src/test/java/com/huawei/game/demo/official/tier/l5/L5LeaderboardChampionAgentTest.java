@@ -264,6 +264,73 @@ class L5LeaderboardChampionAgentTest {
     }
 
     @Test
+    void skipsOnlyContestedResourceTypeAfterWindowRetryLimit() {
+        L5LeaderboardChampionAgent agent = new L5LeaderboardChampionAgent(1, L5StrategyConfig.defaultConfig());
+        agent.onStart(JSON.parseObject("""
+                {
+                  "map": {
+                    "edges": [
+                      {"fromNode": "S07", "toNode": "S09", "distance": 46, "bidirectional": true},
+                      {"fromNode": "S09", "toNode": "S14", "distance": 40, "bidirectional": true},
+                      {"fromNode": "S14", "toNode": "S15", "distance": 10, "bidirectional": true}
+                    ]
+                  }
+                }
+                """));
+
+        JSONObject root = JSON.parseObject(agent.onInquire(JSON.parseObject("""
+                {
+                  "matchId": "m-contested-resource",
+                  "round": 180,
+                  "targetGateNodeId": "S14",
+                  "destinationNodeId": "S15",
+                  "players": [
+                    {
+                      "playerId": 1,
+                      "camp": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "S07",
+                      "goodFruit": 5,
+                      "badFruit": 1
+                    },
+                    {
+                      "playerId": 2,
+                      "camp": "BLUE",
+                      "state": "IDLE",
+                      "currentNodeId": "S07"
+                    }
+                  ],
+                  "nodes": [
+                    {
+                      "nodeId": "S07",
+                      "resourceStock": {"ICE_BOX": 1, "SHORT_HORSE": 1}
+                    }
+                  ],
+                  "events": [
+                    {
+                      "type": "WINDOW_CONTEST_DRAW",
+                      "payload": {
+                        "contestType": "RESOURCE",
+                        "targetNodeId": "S07",
+                        "resourceType": "ICE_BOX",
+                        "redPlayerId": 1,
+                        "bluePlayerId": 2
+                      }
+                    },
+                    {
+                      "type": "ACTION_REJECTED",
+                      "payload": {"playerId": 1, "errorCode": "WINDOW_DRAW_RETRY_LIMIT"}
+                    }
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(root).getString("action")).isEqualTo("CLAIM_RESOURCE");
+        assertThat(firstAction(root).getString("targetNodeId")).isEqualTo("S07");
+        assertThat(firstAction(root).getString("resourceType")).isEqualTo("SHORT_HORSE");
+    }
+
+    @Test
     void doesNotTrustReportedResourceInventoryBeforeOwnClaimIsObserved() {
         L5LeaderboardChampionAgent agent = new L5LeaderboardChampionAgent(1, L5StrategyConfig.defaultConfig());
         agent.onStart(defaultStartMap());
@@ -322,6 +389,107 @@ class L5LeaderboardChampionAgentTest {
 
         assertThat(firstAction(root).getString("action")).isEqualTo("USE_RESOURCE");
         assertThat(firstAction(root).getString("resourceType")).isEqualTo("FAST_HORSE");
+    }
+
+    @Test
+    void consumesKnownFastHorseAfterResourceBackedTaskClaimSucceeds() {
+        L5LeaderboardChampionAgent agent = new L5LeaderboardChampionAgent(1, L5StrategyConfig.defaultConfig());
+        agent.onStart(JSON.parseObject("""
+                {
+                  "map": {
+                    "edges": [
+                      {"fromNode": "S09", "toNode": "S11", "distance": 20, "bidirectional": true},
+                      {"fromNode": "S11", "toNode": "S14", "distance": 20, "bidirectional": true},
+                      {"fromNode": "S14", "toNode": "S15", "distance": 10, "bidirectional": true}
+                    ]
+                  }
+                }
+                """));
+
+        JSONObject claimTask = JSON.parseObject(agent.onInquire(JSON.parseObject("""
+                {
+                  "matchId": "m-resource-task-success",
+                  "round": 235,
+                  "targetGateNodeId": "S14",
+                  "destinationNodeId": "S15",
+                  "players": [
+                    {
+                      "playerId": 1,
+                      "camp": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "S09",
+                      "goodFruit": 99,
+                      "badFruit": 1
+                    }
+                  ],
+                  "nodes": [
+                    {"nodeId": "S09"},
+                    {"nodeId": "S11"},
+                    {"nodeId": "S14"},
+                    {"nodeId": "S15"}
+                  ],
+                  "tasks": [
+                    {
+                      "taskId": "T_005",
+                      "nodeId": "S09",
+                      "score": 30,
+                      "active": true,
+                      "expireRound": 320,
+                      "processRound": 3,
+                      "processType": "CLAIM_TASK"
+                    }
+                  ],
+                  "events": [
+                    {
+                      "type": "RESOURCE_CLAIM",
+                      "payload": {"playerId": 1, "nodeId": "S09", "resourceType": "FAST_HORSE"}
+                    }
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(claimTask).getString("action")).isEqualTo("CLAIM_TASK");
+        assertThat(firstAction(claimTask).getString("taskId")).isEqualTo("T_005");
+
+        JSONObject afterTask = JSON.parseObject(agent.onInquire(JSON.parseObject("""
+                {
+                  "matchId": "m-resource-task-success",
+                  "round": 239,
+                  "targetGateNodeId": "S14",
+                  "destinationNodeId": "S15",
+                  "players": [
+                    {
+                      "playerId": 1,
+                      "camp": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "S09",
+                      "goodFruit": 99,
+                      "badFruit": 1
+                    }
+                  ],
+                  "nodes": [
+                    {"nodeId": "S09"},
+                    {"nodeId": "S11"},
+                    {"nodeId": "S14"},
+                    {"nodeId": "S15"}
+                  ],
+                  "tasks": [
+                    {
+                      "taskId": "T_005",
+                      "nodeId": "S09",
+                      "score": 30,
+                      "active": false,
+                      "completed": true,
+                      "expireRound": 320,
+                      "processRound": 3,
+                      "processType": "CLAIM_TASK"
+                    }
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(afterTask).getString("action")).isEqualTo("MOVE");
+        assertThat(firstAction(afterTask).getString("targetNodeId")).isEqualTo("S11");
     }
 
     @Test
@@ -423,6 +591,186 @@ class L5LeaderboardChampionAgentTest {
 
         assertThat(firstAction(root).getString("action")).isEqualTo("CLAIM_TASK");
         assertThat(firstAction(root).getString("taskId")).isEqualTo("task-1");
+    }
+
+    @Test
+    void stopsRetryingTaskAfterResourceNotEnoughRejection() {
+        L5LeaderboardChampionAgent agent = new L5LeaderboardChampionAgent(1, L5StrategyConfig.defaultConfig());
+        agent.onStart(JSON.parseObject("""
+                {
+                  "map": {
+                    "edges": [
+                      {"fromNode": "S09", "toNode": "S11", "distance": 80, "bidirectional": true},
+                      {"fromNode": "S09", "toNode": "S10", "distance": 10, "bidirectional": true},
+                      {"fromNode": "S10", "toNode": "S11", "distance": 10, "bidirectional": true},
+                      {"fromNode": "S11", "toNode": "S14", "distance": 20, "bidirectional": true},
+                      {"fromNode": "S14", "toNode": "S15", "distance": 10, "bidirectional": true}
+                    ]
+                  }
+                }
+                """));
+
+        JSONObject first = JSON.parseObject(agent.onInquire(JSON.parseObject("""
+                {
+                  "matchId": "m-task-resource-fail",
+                  "round": 230,
+                  "targetGateNodeId": "S14",
+                  "destinationNodeId": "S15",
+                  "players": [
+                    {
+                      "playerId": 1,
+                      "camp": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "S09",
+                      "goodFruit": 98,
+                      "badFruit": 1
+                    }
+                  ],
+                  "nodes": [
+                    {"nodeId": "S09"},
+                    {"nodeId": "S10"}
+                  ],
+                  "tasks": [
+                    {
+                      "taskId": "T_005",
+                      "nodeId": "S09",
+                      "score": 30,
+                      "active": true,
+                      "expireRound": 320,
+                      "processRound": 3,
+                      "processType": "CLAIM_TASK"
+                    }
+                  ]
+                }
+                """)));
+        assertThat(firstAction(first).getString("action")).isEqualTo("CLAIM_TASK");
+        assertThat(firstAction(first).getString("taskId")).isEqualTo("T_005");
+
+        JSONObject second = JSON.parseObject(agent.onInquire(JSON.parseObject("""
+                {
+                  "matchId": "m-task-resource-fail",
+                  "round": 231,
+                  "targetGateNodeId": "S14",
+                  "destinationNodeId": "S15",
+                  "players": [
+                    {
+                      "playerId": 1,
+                      "camp": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "S09",
+                      "goodFruit": 98,
+                      "badFruit": 1
+                    }
+                  ],
+                  "nodes": [
+                    {"nodeId": "S09"}
+                  ],
+                  "tasks": [
+                    {
+                      "taskId": "T_005",
+                      "nodeId": "S09",
+                      "score": 30,
+                      "active": true,
+                      "expireRound": 320,
+                      "processRound": 3,
+                      "processType": "CLAIM_TASK"
+                    },
+                    {
+                      "taskId": "T_006",
+                      "nodeId": "S10",
+                      "score": 30,
+                      "active": true,
+                      "expireRound": 320,
+                      "processRound": 4,
+                      "processType": "PASS_NODE"
+                    }
+                  ],
+                  "events": [
+                    {
+                      "type": "ACTION_REJECTED",
+                      "payload": {"playerId": 1, "errorCode": "RESOURCE_NOT_ENOUGH"}
+                    }
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(second).getString("action")).isEqualTo("MOVE");
+        assertThat(firstAction(second).getString("targetNodeId")).isEqualTo("S10");
+
+        JSONObject atNextNode = JSON.parseObject(agent.onInquire(JSON.parseObject("""
+                {
+                  "matchId": "m-task-resource-fail",
+                  "round": 286,
+                  "targetGateNodeId": "S14",
+                  "destinationNodeId": "S15",
+                  "players": [
+                    {
+                      "playerId": 1,
+                      "camp": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "S10",
+                      "goodFruit": 98,
+                      "badFruit": 1
+                    }
+                  ],
+                  "nodes": [
+                    {"nodeId": "S10"}
+                  ],
+                  "tasks": [
+                    {
+                      "taskId": "T_006",
+                      "nodeId": "S10",
+                      "score": 30,
+                      "active": true,
+                      "expireRound": 320,
+                      "processRound": 4,
+                      "processType": "PASS_NODE"
+                    }
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(atNextNode).getString("action")).isEqualTo("MOVE");
+        assertThat(firstAction(atNextNode).getString("targetNodeId")).isEqualTo("S11");
+    }
+
+    @Test
+    void infersGateAndDestinationFromNodeMetadataWhenMapNodeIdsChange() {
+        L5LeaderboardChampionAgent agent = new L5LeaderboardChampionAgent(1, L5StrategyConfig.defaultConfig());
+        agent.onStart(JSON.parseObject("""
+                {
+                  "map": {
+                    "edges": [
+                      {"fromNode": "START_A", "toNode": "CROSS_A", "distance": 10, "bidirectional": true},
+                      {"fromNode": "CROSS_A", "toNode": "GATE_A", "distance": 10, "bidirectional": true},
+                      {"fromNode": "GATE_A", "toNode": "FINISH_A", "distance": 10, "bidirectional": true}
+                    ]
+                  }
+                }
+                """));
+
+        JSONObject root = JSON.parseObject(agent.onInquire(JSON.parseObject("""
+                {
+                  "matchId": "m-dynamic-map",
+                  "round": 20,
+                  "players": [
+                    {
+                      "playerId": 1,
+                      "camp": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "GATE_A",
+                      "goodFruit": 3
+                    }
+                  ],
+                  "nodes": [
+                    {"nodeId": "GATE_A", "nodeType": "GATE"},
+                    {"nodeId": "FINISH_A", "terminal": true}
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(root).getString("action")).isEqualTo("VERIFY_GATE");
+        assertThat(firstAction(root).getString("targetNodeId")).isEqualTo("GATE_A");
     }
 
     private static JSONObject firstAction(JSONObject root) {

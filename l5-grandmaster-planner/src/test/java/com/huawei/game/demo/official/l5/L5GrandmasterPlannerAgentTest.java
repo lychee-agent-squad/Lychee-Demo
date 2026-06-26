@@ -154,6 +154,91 @@ class L5GrandmasterPlannerAgentTest {
     }
 
     @Test
+    void processesCurrentConfiguredStationBeforeLeavingIt() {
+        L5GrandmasterPlannerAgent agent = new L5GrandmasterPlannerAgent(5);
+        agent.onStart(json("""
+                {
+                  "map": {
+                    "edges": [
+                      {"fromNode": "S02", "toNode": "S14", "distance": 30, "bidirectional": true}
+                    ]
+                  }
+                }
+                """));
+
+        JSONObject root = json(agent.onInquire(json("""
+                {
+                  "matchId": "m-l5-process-station",
+                  "round": 96,
+                  "nodes": [
+                    {"nodeId": "S02", "processType": "TRANSFER", "processRound": 4}
+                  ],
+                  "players": [
+                    {
+                      "playerId": 5,
+                      "camp": "BLUE",
+                      "state": "IDLE",
+                      "currentNodeId": "S02",
+                      "freshness": 90.0,
+                      "verified": false,
+                      "resources": {}
+                    }
+                  ]
+                }
+                """)));
+
+        JSONObject action = firstAction(root);
+        assertThat(action.getString("action")).isEqualTo("PROCESS");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S02");
+    }
+
+    @Test
+    void yieldsProcessStationToLowerPlayerIdAtSameNode() {
+        L5GrandmasterPlannerAgent agent = new L5GrandmasterPlannerAgent(50);
+        agent.onStart(json("""
+                {
+                  "map": {
+                    "edges": [
+                      {"fromNode": "S02", "toNode": "S14", "distance": 30, "bidirectional": true}
+                    ]
+                  }
+                }
+                """));
+
+        JSONObject root = json(agent.onInquire(json("""
+                {
+                  "matchId": "m-l5-process-yield",
+                  "round": 97,
+                  "nodes": [
+                    {"nodeId": "S02", "processType": "TRANSFER", "processRound": 4}
+                  ],
+                  "players": [
+                    {
+                      "playerId": 10,
+                      "camp": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "S02",
+                      "freshness": 90.0,
+                      "verified": false,
+                      "resources": {}
+                    },
+                    {
+                      "playerId": 50,
+                      "camp": "BLUE",
+                      "state": "IDLE",
+                      "currentNodeId": "S02",
+                      "freshness": 90.0,
+                      "verified": false,
+                      "resources": {}
+                    }
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(root).getString("action")).isEqualTo("WAIT");
+    }
+
+    @Test
     void unverifiedPlayerAtTerminalReturnsToGateInsteadOfClaimingTerminalOpportunity() {
         L5GrandmasterPlannerAgent agent = new L5GrandmasterPlannerAgent(5);
         agent.onStart(json("""

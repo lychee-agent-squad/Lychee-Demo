@@ -136,6 +136,63 @@ class L1FinishAgentTest {
     }
 
     @Test
+    void processesCurrentConfiguredStationBeforeLeavingIt() {
+        L1FinishAgent agent = new L1FinishAgent(2);
+        agent.onStart(json("""
+                {
+                  "edges": [
+                    {"fromNodeId": "S02", "toNodeId": "S14", "distance": 30, "bidirectional": true}
+                  ]
+                }
+                """));
+
+        JSONObject root = json(agent.onInquire(json("""
+                {
+                  "matchId": "m-process-station",
+                  "round": 2,
+                  "nodes": [
+                    {"nodeId": "S02", "processType": "TRANSFER", "processRound": 4}
+                  ],
+                  "players": [
+                    {"playerId": 2, "state": "IDLE", "currentNodeId": "S02", "verified": false}
+                  ]
+                }
+                """)));
+
+        JSONObject action = firstAction(root);
+        assertThat(action.getString("action")).isEqualTo("PROCESS");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S02");
+    }
+
+    @Test
+    void yieldsProcessStationToLowerPlayerIdAtSameNode() {
+        L1FinishAgent agent = new L1FinishAgent(20);
+        agent.onStart(json("""
+                {
+                  "edges": [
+                    {"fromNodeId": "S02", "toNodeId": "S14", "distance": 30, "bidirectional": true}
+                  ]
+                }
+                """));
+
+        JSONObject root = json(agent.onInquire(json("""
+                {
+                  "matchId": "m-process-yield",
+                  "round": 2,
+                  "nodes": [
+                    {"nodeId": "S02", "processType": "TRANSFER", "processRound": 4}
+                  ],
+                  "players": [
+                    {"playerId": 10, "state": "IDLE", "currentNodeId": "S02", "verified": false},
+                    {"playerId": 20, "state": "IDLE", "currentNodeId": "S02", "verified": false}
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(root).getString("action")).isEqualTo("WAIT");
+    }
+
+    @Test
     void clearsAdjacentObstacleOnRequiredVerifyGateRoute() {
         L1FinishAgent agent = new L1FinishAgent(2);
         agent.onStart(json("""

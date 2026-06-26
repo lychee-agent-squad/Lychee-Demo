@@ -12,7 +12,7 @@ import java.util.OptionalInt;
 public final class ResourceInterceptorStrategy {
     private static final double ICE_BOX_FRESHNESS_THRESHOLD = 84.0D;
     private static final int MIN_CLAIM_RESOURCE_VALUE = 70;
-    private static final int TASK_DETOUR_SCORE_MULTIPLIER = 2;
+    private static final int TASK_DETOUR_SCORE_MULTIPLIER = 4;
 
     private final L2StrategyConfig config;
     private int guardAttempts;
@@ -246,7 +246,7 @@ public final class ResourceInterceptorStrategy {
     }
 
     private boolean canSetGuard(WorldState world, PlayerState self) {
-        if (!config.keyGuardNodes().contains(self.currentNodeId())) {
+        if (self.currentNodeId() == null || self.currentNodeId().isBlank()) {
             return false;
         }
         if (guardAttempts >= config.maxGuardAttempts()) {
@@ -258,7 +258,21 @@ public final class ResourceInterceptorStrategy {
         if (world.node(self.currentNodeId()).guard().active()) {
             return false;
         }
+        if (!isConfiguredGuardNode(self.currentNodeId()) && !isDynamicRouteChokePoint(world, self.currentNodeId())) {
+            return false;
+        }
         return world.opponents().stream().anyMatch(opponent -> routeStillContains(world, opponent, self.currentNodeId()));
+    }
+
+    private boolean isConfiguredGuardNode(String nodeId) {
+        return config.keyGuardNodes().contains(nodeId);
+    }
+
+    private boolean isDynamicRouteChokePoint(WorldState world, String nodeId) {
+        if (nodeId.equals(world.targetGateNodeId()) || nodeId.equals(world.destinationNodeId())) {
+            return false;
+        }
+        return world.opponents().stream().anyMatch(opponent -> routeStillContains(world, opponent, nodeId));
     }
 
     private boolean routeStillContains(WorldState world, PlayerState opponent, String nodeId) {

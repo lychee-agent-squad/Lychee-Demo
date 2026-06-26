@@ -41,6 +41,42 @@ class LeaderboardChampionStrategyTest {
     }
 
     @Test
+    void setsGuardOnDynamicRouteChokePointWhenMapNodeIdsChange() {
+        LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.defaultConfig());
+        MapGraph graph = new MapGraph();
+        graph.addBidirectionalEdge("START_A", "CROSS_A", 10);
+        graph.addBidirectionalEdge("CROSS_A", "GATE_A", 10);
+        graph.addBidirectionalEdge("GATE_A", "FINISH_A", 10);
+        WorldState world = WorldState.builder()
+                .matchId("m-dynamic-guard")
+                .round(12)
+                .targetGateNodeId("GATE_A")
+                .destinationNodeId("FINISH_A")
+                .graph(graph)
+                .nodes(Map.of())
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("CROSS_A")
+                        .goodFruit(3)
+                        .badFruit(1)
+                        .build())
+                .opponents(List.of(PlayerState.builder(2)
+                        .camp("BLUE")
+                        .state("IDLE")
+                        .currentNodeId("START_A")
+                        .goodFruit(0)
+                        .badFruit(0)
+                        .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("SET_GUARD");
+        assertThat(action.getTargetNodeId()).isEqualTo("CROSS_A");
+    }
+
+    @Test
     void movesInsteadOfGuardingWhenResourcesAreTooLowOrAttemptsAreExhausted() {
         LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.builder()
                 .maxGuardAttempts(0)
@@ -58,6 +94,33 @@ class LeaderboardChampionStrategyTest {
 
         assertThat(action.getAction()).isEqualTo("MOVE");
         assertThat(action.getTargetNodeId()).isEqualTo("S11");
+    }
+
+    @Test
+    void skipsLateGuardWhenOpponentCanBreakAndFarmBounty() {
+        LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.defaultConfig());
+        WorldState world = baseWorld()
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S11")
+                        .goodFruit(5)
+                        .badFruit(1)
+                        .build())
+                .opponents(List.of(PlayerState.builder(2)
+                        .camp("BLUE")
+                        .state("MOVING")
+                        .currentNodeId("S10")
+                        .nextNodeId("S11")
+                        .goodFruit(98)
+                        .badFruit(2)
+                        .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S14");
     }
 
     @Test
@@ -386,6 +449,137 @@ class LeaderboardChampionStrategyTest {
     }
 
     @Test
+    void claimsCurrentHighScoreTaskBeforeCurrentHighValueResource() {
+        LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.defaultConfig());
+        WorldState world = baseWorld()
+                .round(170)
+                .nodes(Map.of(
+                        "S07", NodeState.builder("S07")
+                                .resourceStock(Map.of("ICE_BOX", 1, "SHORT_HORSE", 1))
+                                .build()))
+                .tasks(List.of(TaskState.builder("task-s07")
+                        .nodeId("S07")
+                        .score(30)
+                        .active(true)
+                        .expireRound(320)
+                        .processRound(1)
+                        .processType("CLAIM_TASK")
+                        .build()))
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S07")
+                        .goodFruit(5)
+                        .badFruit(1)
+                        .build())
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("task-s07");
+    }
+
+    @Test
+    void claimsFastHorseBeforeCurrentResourceGatedTask() {
+        LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.defaultConfig());
+        WorldState world = baseWorld()
+                .round(209)
+                .nodes(Map.of(
+                        "S09", NodeState.builder("S09")
+                                .resourceStock(Map.of("FAST_HORSE", 1))
+                                .build()))
+                .tasks(List.of(TaskState.builder("task-s09")
+                        .nodeId("S09")
+                        .score(30)
+                        .active(true)
+                        .expireRound(320)
+                        .processRound(3)
+                        .processType("CLAIM_TASK")
+                        .build()))
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S09")
+                        .goodFruit(5)
+                        .badFruit(1)
+                        .build())
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+        assertThat(action.getResourceType()).isEqualTo("FAST_HORSE");
+    }
+
+    @Test
+    void skipsFastHorseContestBeforeCurrentResourceGatedTask() {
+        LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.defaultConfig());
+        WorldState world = baseWorld()
+                .round(234)
+                .nodes(Map.of(
+                        "S09", NodeState.builder("S09")
+                                .resourceStock(Map.of("FAST_HORSE", 1))
+                                .build()))
+                .tasks(List.of(TaskState.builder("task-s09")
+                        .nodeId("S09")
+                        .score(30)
+                        .active(true)
+                        .expireRound(320)
+                        .processRound(3)
+                        .processType("CLAIM_TASK")
+                        .build()))
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S09")
+                        .goodFruit(99)
+                        .badFruit(1)
+                        .build())
+                .opponents(List.of(PlayerState.builder(2)
+                        .camp("BLUE")
+                        .state("IDLE")
+                        .currentNodeId("S09")
+                        .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("task-s09");
+    }
+
+    @Test
+    void claimsCurrentTaskBeforeUsingHeldHorseResource() {
+        LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.defaultConfig());
+        WorldState world = baseWorld()
+                .round(211)
+                .tasks(List.of(TaskState.builder("task-s09")
+                        .nodeId("S09")
+                        .score(30)
+                        .active(true)
+                        .expireRound(320)
+                        .processRound(3)
+                        .processType("CLAIM_TASK")
+                        .build()))
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S09")
+                        .goodFruit(5)
+                        .badFruit(1)
+                        .resources(Map.of("FAST_HORSE", 1))
+                        .build())
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("task-s09");
+    }
+
+    @Test
     void defaultProfileCanClaimSecondTaskToBeatD20() {
         LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.defaultConfig());
 
@@ -510,6 +704,7 @@ class LeaderboardChampionStrategyTest {
         graph.addBidirectionalEdge("S04", "S09", 48);
         graph.addBidirectionalEdge("S02", "S03", 25);
         graph.addBidirectionalEdge("S03", "S07", 54);
+        graph.addBidirectionalEdge("S07", "S08", 20);
         graph.addBidirectionalEdge("S07", "S09", 46);
         graph.addBidirectionalEdge("S09", "S14", 40);
         WorldState world = WorldState.builder()
@@ -578,6 +773,122 @@ class LeaderboardChampionStrategyTest {
 
         assertThat(action.getAction()).isEqualTo("MOVE");
         assertThat(action.getTargetNodeId()).isEqualTo("S03");
+    }
+
+    @Test
+    void avoidsTaskNodeThatOpponentIsAlreadyEnteringWhenEquivalentTaskExists() {
+        LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.defaultConfig());
+        MapGraph graph = new MapGraph();
+        graph.addBidirectionalEdge("S02", "S04", 20);
+        graph.addBidirectionalEdge("S04", "S09", 48);
+        graph.addBidirectionalEdge("S02", "S03", 25);
+        graph.addBidirectionalEdge("S03", "S07", 54);
+        graph.addBidirectionalEdge("S07", "S09", 46);
+        graph.addBidirectionalEdge("S09", "S14", 40);
+        WorldState world = WorldState.builder()
+                .matchId("m-opponent-entering-task")
+                .round(51)
+                .targetGateNodeId("S14")
+                .destinationNodeId("S15")
+                .graph(graph)
+                .self(PlayerState.builder(20)
+                        .camp("BLUE")
+                        .state("IDLE")
+                        .currentNodeId("S02")
+                        .goodFruit(99)
+                        .badFruit(0)
+                        .build())
+                .opponents(List.of(PlayerState.builder(10)
+                        .camp("RED")
+                        .state("MOVING")
+                        .currentNodeId("S02")
+                        .nextNodeId("S03")
+                        .build()))
+                .tasks(List.of(
+                        TaskState.builder("task-road")
+                                .nodeId("S03")
+                                .score(30)
+                                .active(true)
+                                .expireRound(221)
+                                .processRound(3)
+                                .processType("PASS_NODE")
+                                .build(),
+                        TaskState.builder("task-water")
+                                .nodeId("S04")
+                                .score(30)
+                                .active(true)
+                                .expireRound(221)
+                                .processRound(4)
+                                .processType("CLAIM_TASK")
+                                .build(),
+                        TaskState.builder("task-mountain")
+                                .nodeId("S08")
+                                .score(30)
+                                .active(true)
+                                .expireRound(221)
+                                .processRound(6)
+                                .processType("CLEAR_OBSTACLE")
+                                .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S04");
+    }
+
+    @Test
+    void takesFirstDockTaskBranchWhenSharedCheckpointHasEquivalentRoadTask() {
+        LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.defaultConfig());
+        MapGraph graph = new MapGraph();
+        graph.addBidirectionalEdge("S02", "S04", 20);
+        graph.addBidirectionalEdge("S04", "S05", 32);
+        graph.addBidirectionalEdge("S05", "S09", 48);
+        graph.addBidirectionalEdge("S02", "S03", 25);
+        graph.addBidirectionalEdge("S03", "S07", 54);
+        graph.addBidirectionalEdge("S07", "S09", 46);
+        graph.addBidirectionalEdge("S09", "S14", 40);
+        WorldState world = WorldState.builder()
+                .matchId("m-shared-checkpoint-branch-task")
+                .round(51)
+                .targetGateNodeId("S14")
+                .destinationNodeId("S15")
+                .graph(graph)
+                .self(PlayerState.builder(10)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S02")
+                        .goodFruit(99)
+                        .badFruit(0)
+                        .build())
+                .opponents(List.of(PlayerState.builder(20)
+                        .camp("BLUE")
+                        .state("IDLE")
+                        .currentNodeId("S02")
+                        .build()))
+                .tasks(List.of(
+                        TaskState.builder("task-road")
+                                .nodeId("S03")
+                                .score(30)
+                                .active(true)
+                                .expireRound(221)
+                                .processRound(3)
+                                .processType("PASS_NODE")
+                                .build(),
+                        TaskState.builder("task-water")
+                                .nodeId("S04")
+                                .score(30)
+                                .active(true)
+                                .expireRound(221)
+                                .processRound(4)
+                                .processType("CLAIM_TASK")
+                                .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S04");
     }
 
     @Test
@@ -656,7 +967,7 @@ class LeaderboardChampionStrategyTest {
     }
 
     @Test
-    void skipsCurrentResourceContestWhenOpponentIsOnSameNode() {
+    void claimsCurrentHighValueResourceEvenWhenOpponentIsOnSameNode() {
         LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.defaultConfig());
         MapGraph graph = new MapGraph();
         graph.addBidirectionalEdge("S07", "S09", 46);
@@ -687,8 +998,47 @@ class LeaderboardChampionStrategyTest {
 
         RoleActionCommand action = strategy.decide(world).primaryAction();
 
-        assertThat(action.getAction()).isEqualTo("MOVE");
-        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+        assertThat(action.getResourceType()).isEqualTo("ICE_BOX");
+    }
+
+    @Test
+    void claimsContestedCurrentResourceBeforeCurrentTask() {
+        LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.defaultConfig());
+        WorldState world = baseWorld()
+                .round(170)
+                .nodes(Map.of(
+                        "S07", NodeState.builder("S07")
+                                .resourceStock(Map.of("ICE_BOX", 1, "SHORT_HORSE", 1))
+                                .build()))
+                .tasks(List.of(TaskState.builder("task-s07")
+                        .nodeId("S07")
+                        .score(30)
+                        .active(true)
+                        .expireRound(320)
+                        .processRound(4)
+                        .processType("STATION_PROCESS")
+                        .build()))
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S07")
+                        .goodFruit(5)
+                        .badFruit(1)
+                        .build())
+                .opponents(List.of(PlayerState.builder(2)
+                        .camp("BLUE")
+                        .state("IDLE")
+                        .currentNodeId("S07")
+                        .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+        assertThat(action.getResourceType()).isEqualTo("ICE_BOX");
     }
 
     @Test
@@ -774,6 +1124,42 @@ class LeaderboardChampionStrategyTest {
         graph.addBidirectionalEdge("S07", "S09", 46);
         WorldState world = WorldState.builder()
                 .matchId("m-scoring-branch-detour")
+                .round(150)
+                .targetGateNodeId("S14")
+                .destinationNodeId("S15")
+                .graph(graph)
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S05")
+                        .goodFruit(5)
+                        .build())
+                .tasks(List.of(TaskState.builder("task-s07")
+                        .nodeId("S07")
+                        .score(30)
+                        .active(true)
+                        .expireRound(320)
+                        .processRound(1)
+                        .processType("CLAIM_TASK")
+                        .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+    }
+
+    @Test
+    void takesAmbitiousTaskDetourWhenExtraScoreProtectsTierLead() {
+        LeaderboardChampionStrategy strategy = new LeaderboardChampionStrategy(L5StrategyConfig.defaultConfig());
+        MapGraph graph = new MapGraph();
+        graph.addBidirectionalEdge("S05", "S09", 30);
+        graph.addBidirectionalEdge("S09", "S14", 30);
+        graph.addBidirectionalEdge("S05", "S07", 70);
+        graph.addBidirectionalEdge("S07", "S09", 55);
+        WorldState world = WorldState.builder()
+                .matchId("m-ambitious-task-detour")
                 .round(150)
                 .targetGateNodeId("S14")
                 .destinationNodeId("S15")

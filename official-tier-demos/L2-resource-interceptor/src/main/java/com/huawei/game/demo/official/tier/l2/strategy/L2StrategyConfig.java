@@ -183,18 +183,20 @@ public record L2StrategyConfig(
             Intensity actualIntensity = Objects.requireNonNullElse(intensity, Intensity.NORMAL);
             int defaultMaxGuardAttempts = switch (actualIntensity) {
                 case LOW -> 1;
-                case NORMAL -> 2;
-                case HIGH -> 3;
-                case PUNISHER -> 4;
+                case NORMAL -> 3;
+                case HIGH -> 4;
+                case PUNISHER -> 5;
             };
             int defaultForcePassAfterRound = switch (actualIntensity) {
-                case LOW, NORMAL -> 70;
-                case HIGH -> 60;
-                case PUNISHER -> 50;
+                case LOW -> 70;
+                case NORMAL -> 60;
+                case HIGH -> 55;
+                case PUNISHER -> 45;
             };
             int defaultMaxTaskClaims = switch (actualIntensity) {
                 case LOW -> 1;
-                case NORMAL, HIGH, PUNISHER -> 2;
+                case NORMAL -> 3;
+                case HIGH, PUNISHER -> 4;
             };
             int actualGuardGoodFruit = guardGoodFruit == null ? 1 : guardGoodFruit;
             int actualMinGoodFruitToGuard = minGoodFruitToGuard == null
@@ -203,7 +205,7 @@ public record L2StrategyConfig(
 
             return new L2StrategyConfig(
                     actualIntensity,
-                    keyGuardNodes == null ? List.of("S10", "S11", "S13", "S14") : keyGuardNodes,
+                    keyGuardNodes == null ? List.of("S03", "S07", "S10", "S11", "S13", "S14") : keyGuardNodes,
                     maxGuardAttempts == null ? defaultMaxGuardAttempts : maxGuardAttempts,
                     actualGuardGoodFruit,
                     actualMinGoodFruitToGuard,

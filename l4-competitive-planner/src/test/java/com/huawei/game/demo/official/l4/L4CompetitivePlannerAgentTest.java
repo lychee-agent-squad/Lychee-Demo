@@ -162,6 +162,91 @@ class L4CompetitivePlannerAgentTest {
     }
 
     @Test
+    void processesCurrentConfiguredStationBeforeLeavingIt() {
+        L4CompetitivePlannerAgent agent = new L4CompetitivePlannerAgent(4);
+        agent.onStart(json("""
+                {
+                  "map": {
+                    "edges": [
+                      {"fromNode": "S02", "toNode": "S14", "distance": 30, "bidirectional": true}
+                    ]
+                  }
+                }
+                """));
+
+        JSONObject root = json(agent.onInquire(json("""
+                {
+                  "matchId": "m-l4-process-station",
+                  "round": 91,
+                  "nodes": [
+                    {"nodeId": "S02", "processType": "TRANSFER", "processRound": 4}
+                  ],
+                  "players": [
+                    {
+                      "playerId": 4,
+                      "camp": "BLUE",
+                      "state": "IDLE",
+                      "currentNodeId": "S02",
+                      "freshness": 90.0,
+                      "verified": false,
+                      "resources": {}
+                    }
+                  ]
+                }
+                """)));
+
+        JSONObject action = firstAction(root);
+        assertThat(action.getString("action")).isEqualTo("PROCESS");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S02");
+    }
+
+    @Test
+    void yieldsProcessStationToLowerPlayerIdAtSameNode() {
+        L4CompetitivePlannerAgent agent = new L4CompetitivePlannerAgent(40);
+        agent.onStart(json("""
+                {
+                  "map": {
+                    "edges": [
+                      {"fromNode": "S02", "toNode": "S14", "distance": 30, "bidirectional": true}
+                    ]
+                  }
+                }
+                """));
+
+        JSONObject root = json(agent.onInquire(json("""
+                {
+                  "matchId": "m-l4-process-yield",
+                  "round": 92,
+                  "nodes": [
+                    {"nodeId": "S02", "processType": "TRANSFER", "processRound": 4}
+                  ],
+                  "players": [
+                    {
+                      "playerId": 10,
+                      "camp": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "S02",
+                      "freshness": 90.0,
+                      "verified": false,
+                      "resources": {}
+                    },
+                    {
+                      "playerId": 40,
+                      "camp": "BLUE",
+                      "state": "IDLE",
+                      "currentNodeId": "S02",
+                      "freshness": 90.0,
+                      "verified": false,
+                      "resources": {}
+                    }
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(root).getString("action")).isEqualTo("WAIT");
+    }
+
+    @Test
     void skipsRecentlyDrawnResourceInsteadOfReopeningMirrorContest() {
         L4CompetitivePlannerAgent agent = new L4CompetitivePlannerAgent(4);
         agent.onStart(json("""

@@ -12,9 +12,12 @@ import java.util.OptionalInt;
 public final class ScoreRaiderStrategy {
     private static final double ICE_BOX_FRESHNESS_THRESHOLD = 84.0D;
     private static final int MIN_CLAIM_RESOURCE_VALUE = 70;
-    private static final int TASK_DETOUR_SCORE_MULTIPLIER = 2;
-    private static final int OCCUPIED_CONTEST_POINT_PENALTY = 120;
-    private static final int INCOMING_CONTEST_POINT_PENALTY = 80;
+    private static final int TASK_DETOUR_SCORE_MULTIPLIER = 4;
+    private static final int OCCUPIED_CONTEST_POINT_PENALTY = 40;
+    private static final int INCOMING_CONTEST_POINT_PENALTY = 30;
+    private static final int FIRST_DOCK_CONTENTION_PENALTY = 30;
+    private static final int BACKTRACK_NODE_PENALTY = 300;
+    private static final String FIRST_DOCK_CONTEST_NODE_ID = "S04";
 
     private final L3StrategyConfig config;
     private int guardAttempts;
@@ -50,14 +53,14 @@ public final class ScoreRaiderStrategy {
         if (resourceUse.isPresent()) {
             return Decision.single(resourceUse.get(), "use movement or freshness resource before spending route time");
         }
-        Optional<RoleActionCommand> currentResource = claimCurrentResource(world, self.currentNodeId());
-        if (currentResource.isPresent()) {
-            return Decision.single(currentResource.get(), "claim high-value resource before leaving current node");
-        }
         Optional<RoleActionCommand> currentTask = claimCurrentTask(world, self.currentNodeId());
         if (currentTask.isPresent()) {
             taskClaims++;
             return Decision.single(currentTask.get(), "claim low-risk current task before leaving current node");
+        }
+        Optional<RoleActionCommand> currentResource = claimCurrentResource(world, self.currentNodeId());
+        if (currentResource.isPresent()) {
+            return Decision.single(currentResource.get(), "claim high-value resource before leaving current node");
         }
 
         String goal = self.verified() ? world.destinationNodeId() : world.targetGateNodeId();
@@ -221,7 +224,8 @@ public final class ScoreRaiderStrategy {
     }
 
     private boolean requiresProcessBeforeLeaving(WorldState world, PlayerState self, NodeState currentNode) {
-        if (!currentNode.requiresProcess() && !world.requiresProcess(self.currentNodeId())) {
+        if (!currentNode.requiresProcess()
+                && !world.requiresProcess(self.currentNodeId())) {
             return false;
         }
         if (world.targetGateNodeId().equals(self.currentNodeId()) || world.destinationNodeId().equals(self.currentNodeId())) {
@@ -248,7 +252,7 @@ public final class ScoreRaiderStrategy {
     }
 
     private boolean canSetGuard(WorldState world, PlayerState self) {
-        if (!config.keyGuardNodes().contains(self.currentNodeId())) {
+        if (self.currentNodeId() == null || self.currentNodeId().isBlank()) {
             return false;
         }
         if (guardAttempts >= config.maxGuardAttempts()) {
@@ -260,7 +264,21 @@ public final class ScoreRaiderStrategy {
         if (world.node(self.currentNodeId()).guard().active()) {
             return false;
         }
+        if (!isConfiguredGuardNode(self.currentNodeId()) && !isDynamicRouteChokePoint(world, self.currentNodeId())) {
+            return false;
+        }
         return world.opponents().stream().anyMatch(opponent -> routeStillContains(world, opponent, self.currentNodeId()));
+    }
+
+    private boolean isConfiguredGuardNode(String nodeId) {
+        return config.keyGuardNodes().contains(nodeId);
+    }
+
+    private boolean isDynamicRouteChokePoint(WorldState world, String nodeId) {
+        if (nodeId.equals(world.targetGateNodeId()) || nodeId.equals(world.destinationNodeId())) {
+            return false;
+        }
+        return world.opponents().stream().anyMatch(opponent -> routeStillContains(world, opponent, nodeId));
     }
 
     private boolean routeStillContains(WorldState world, PlayerState opponent, String nodeId) {
@@ -279,13 +297,39 @@ public final class ScoreRaiderStrategy {
                 penalties.put(entry.getKey(), 1_000);
             }
         }
+        addBacktrackPenalties(self, penalties);
         if (config.detourGuardEnabled()) {
             world.nodes().entrySet().stream()
                     .filter(entry -> entry.getValue().hasEnemyGuard(self.camp()))
                     .forEach(entry -> penalties.merge(entry.getKey(), 20, Integer::sum));
         }
+        addFirstDockContentionPenalty(world, self, penalties);
         addOpponentContestPenalties(world, self, penalties);
         return penalties;
+    }
+
+    private void addBacktrackPenalties(PlayerState self, Map<String, Integer> penalties) {
+        int currentRank = routeRank(self.currentNodeId());
+        for (int rank = 1; rank < currentRank; rank++) {
+            penalties.merge(nodeIdOfRank(rank), BACKTRACK_NODE_PENALTY, Integer::sum);
+        }
+    }
+
+    private String nodeIdOfRank(int rank) {
+        return rank < 10 ? "S0" + rank : "S" + rank;
+    }
+
+    private void addFirstDockContentionPenalty(WorldState world, PlayerState self, Map<String, Integer> penalties) {
+        boolean sameCheckpointContention = world.opponents().stream()
+                .anyMatch(opponent -> self.currentNodeId().equals(opponent.currentNodeId()));
+        if (!sameCheckpointContention) {
+            return;
+        }
+        String goal = self.verified() ? world.destinationNodeId() : world.targetGateNodeId();
+        if (!world.graph().shortestPath(self.currentNodeId(), goal, Map.of()).contains(FIRST_DOCK_CONTEST_NODE_ID)) {
+            return;
+        }
+        addContestPenalty(world, self, penalties, FIRST_DOCK_CONTEST_NODE_ID, FIRST_DOCK_CONTENTION_PENALTY);
     }
 
     private void addOpponentContestPenalties(WorldState world, PlayerState self, Map<String, Integer> penalties) {

@@ -11,6 +11,7 @@ import com.huawei.game.demo.official.tier.l3.world.TaskState;
 import com.huawei.game.demo.official.tier.l3.world.WorldState;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class ScoreRaiderStrategyTest {
@@ -38,6 +39,40 @@ class ScoreRaiderStrategyTest {
         assertThat(decision.primaryAction().getTargetNodeId()).isEqualTo("S10");
         assertThat(decision.primaryAction().getExtraGoodFruit()).isEqualTo(1);
         assertThat(decision.reason()).contains("key guard");
+    }
+
+    @Test
+    void setsGuardOnDynamicRouteChokePointWhenMapNodeIdsChange() {
+        ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
+        MapGraph graph = new MapGraph();
+        graph.addBidirectionalEdge("START_A", "CROSS_A", 10);
+        graph.addBidirectionalEdge("CROSS_A", "GATE_A", 10);
+        graph.addBidirectionalEdge("GATE_A", "FINISH_A", 10);
+        WorldState world = WorldState.builder()
+                .matchId("m-dynamic-guard")
+                .round(12)
+                .targetGateNodeId("GATE_A")
+                .destinationNodeId("FINISH_A")
+                .graph(graph)
+                .nodes(Map.of())
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("CROSS_A")
+                        .goodFruit(3)
+                        .badFruit(1)
+                        .build())
+                .opponents(List.of(PlayerState.builder(2)
+                        .camp("BLUE")
+                        .state("IDLE")
+                        .currentNodeId("START_A")
+                        .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("SET_GUARD");
+        assertThat(action.getTargetNodeId()).isEqualTo("CROSS_A");
     }
 
     @Test
@@ -87,6 +122,7 @@ class ScoreRaiderStrategyTest {
     void doesNotSpendGuardFruitWhenOpponentHasAlreadyReachedTheSameNode() {
         ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
         WorldState world = baseWorld()
+                .processedProcessNodes(Set.of("S11"))
                 .self(PlayerState.builder(1)
                         .camp("RED")
                         .state("IDLE")
@@ -100,6 +136,27 @@ class ScoreRaiderStrategyTest {
                         .currentNodeId("S11")
                         .nextNodeId("S12")
                         .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S14");
+    }
+
+    @Test
+    void doesNotForceProcessOnOldMapStationIdWhenRuntimeNodeIsNotProcessStation() {
+        ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
+        WorldState world = baseWorld()
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S11")
+                        .goodFruit(4)
+                        .badFruit(1)
+                        .build())
+                .nodes(Map.of(
+                        "S11", NodeState.builder("S11").build()))
                 .build();
 
         RoleActionCommand action = strategy.decide(world).primaryAction();
@@ -244,6 +301,7 @@ class ScoreRaiderStrategyTest {
         ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
         WorldState world = baseWorld()
                 .round(120)
+                .processedProcessNodes(Set.of("S13"))
                 .nodes(Map.of(
                         "S13", NodeState.builder("S13")
                                 .resourceStock(Map.of("PASS_TOKEN", 1, "INTEL", 1))
@@ -269,6 +327,38 @@ class ScoreRaiderStrategyTest {
 
         assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
         assertThat(action.getTaskId()).isEqualTo("task-s13");
+    }
+
+    @Test
+    void claimsCurrentTaskBeforeCurrentHighValueResource() {
+        ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
+        WorldState world = baseWorld()
+                .round(170)
+                .nodes(Map.of(
+                        "S07", NodeState.builder("S07")
+                                .resourceStock(Map.of("ICE_BOX", 1, "SHORT_HORSE", 1))
+                                .build()))
+                .tasks(List.of(TaskState.builder("task-s07")
+                        .nodeId("S07")
+                        .score(30)
+                        .active(true)
+                        .expireRound(320)
+                        .processRound(4)
+                        .processType("STATION_PROCESS")
+                        .build()))
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S07")
+                        .goodFruit(5)
+                        .badFruit(1)
+                        .build())
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("task-s07");
     }
 
     @Test
@@ -406,6 +496,7 @@ class ScoreRaiderStrategyTest {
                         .build())
                 .build()).primaryAction();
         RoleActionCommand second = strategy.decide(baseWorld()
+                .processedProcessNodes(Set.of("S13"))
                 .tasks(List.of(TaskState.builder("task-2")
                         .nodeId("S13")
                         .score(25)
@@ -450,6 +541,7 @@ class ScoreRaiderStrategyTest {
                         .build())
                 .build());
         RoleActionCommand second = strategy.decide(baseWorld()
+                .processedProcessNodes(Set.of("S13"))
                 .tasks(List.of(TaskState.builder("task-2")
                         .nodeId("S13")
                         .score(25)
@@ -503,7 +595,7 @@ class ScoreRaiderStrategyTest {
     }
 
     @Test
-    void avoidsAlreadyOccupiedContestPointWhenCleanAlternativeExists() {
+    void takesShorterOccupiedContestRouteWhenItImprovesScoringPressure() {
         ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
         MapGraph graph = new MapGraph();
         graph.addBidirectionalEdge("S02", "S04", 20);
@@ -518,6 +610,7 @@ class ScoreRaiderStrategyTest {
                 .targetGateNodeId("S14")
                 .destinationNodeId("S15")
                 .graph(graph)
+                .processedProcessNodes(Set.of("S02"))
                 .self(PlayerState.builder(1)
                         .camp("RED")
                         .state("IDLE")
@@ -535,11 +628,11 @@ class ScoreRaiderStrategyTest {
         RoleActionCommand action = strategy.decide(world).primaryAction();
 
         assertThat(action.getAction()).isEqualTo("MOVE");
-        assertThat(action.getTargetNodeId()).isEqualTo("S03");
+        assertThat(action.getTargetNodeId()).isEqualTo("S04");
     }
 
     @Test
-    void avoidsIncomingContestPointWhenCleanAlternativeExists() {
+    void avoidsIncomingFirstDockContestWhenRoadBranchCanScoreBetter() {
         ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
         MapGraph graph = new MapGraph();
         graph.addBidirectionalEdge("S02", "S04", 20);
@@ -554,6 +647,7 @@ class ScoreRaiderStrategyTest {
                 .targetGateNodeId("S14")
                 .destinationNodeId("S15")
                 .graph(graph)
+                .processedProcessNodes(Set.of("S02"))
                 .self(PlayerState.builder(1)
                         .camp("RED")
                         .state("IDLE")
@@ -566,6 +660,42 @@ class ScoreRaiderStrategyTest {
                         .state("MOVING")
                         .currentNodeId("S02")
                         .nextNodeId("S04")
+                        .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S03");
+    }
+
+    @Test
+    void avoidsFirstDockContentionWhenRoadBranchCanScoreBetter() {
+        ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
+        MapGraph graph = new MapGraph();
+        graph.addBidirectionalEdge("S02", "S04", 20);
+        graph.addBidirectionalEdge("S04", "S14", 100);
+        graph.addBidirectionalEdge("S02", "S03", 40);
+        graph.addBidirectionalEdge("S03", "S07", 40);
+        graph.addBidirectionalEdge("S07", "S14", 60);
+        WorldState world = WorldState.builder()
+                .matchId("m-first-dock-contention")
+                .round(52)
+                .targetGateNodeId("S14")
+                .destinationNodeId("S15")
+                .graph(graph)
+                .processedProcessNodes(Set.of("S02"))
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S02")
+                        .goodFruit(5)
+                        .badFruit(1)
+                        .build())
+                .opponents(List.of(PlayerState.builder(2)
+                        .camp("BLUE")
+                        .state("IDLE")
+                        .currentNodeId("S02")
                         .build()))
                 .build();
 
@@ -589,6 +719,7 @@ class ScoreRaiderStrategyTest {
                 .targetGateNodeId("S14")
                 .destinationNodeId("S15")
                 .graph(graph)
+                .processedProcessNodes(Set.of("S05"))
                 .self(PlayerState.builder(1)
                         .camp("RED")
                         .state("IDLE")
@@ -625,6 +756,7 @@ class ScoreRaiderStrategyTest {
                 .targetGateNodeId("S14")
                 .destinationNodeId("S15")
                 .graph(graph)
+                .processedProcessNodes(Set.of("S05"))
                 .self(PlayerState.builder(1)
                         .camp("RED")
                         .state("IDLE")
@@ -662,6 +794,44 @@ class ScoreRaiderStrategyTest {
                 .targetGateNodeId("S14")
                 .destinationNodeId("S15")
                 .graph(graph)
+                .processedProcessNodes(Set.of("S05"))
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S05")
+                        .goodFruit(5)
+                        .build())
+                .tasks(List.of(TaskState.builder("task-s07")
+                        .nodeId("S07")
+                        .score(30)
+                        .active(true)
+                        .expireRound(320)
+                        .processRound(1)
+                        .processType("CLAIM_TASK")
+                        .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+    }
+
+    @Test
+    void takesAmbitiousTaskDetourWhenExtraScoreCanBeatD20() {
+        ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
+        MapGraph graph = new MapGraph();
+        graph.addBidirectionalEdge("S05", "S09", 30);
+        graph.addBidirectionalEdge("S09", "S14", 30);
+        graph.addBidirectionalEdge("S05", "S07", 70);
+        graph.addBidirectionalEdge("S07", "S09", 55);
+        WorldState world = WorldState.builder()
+                .matchId("m-ambitious-task-detour")
+                .round(150)
+                .targetGateNodeId("S14")
+                .destinationNodeId("S15")
+                .graph(graph)
+                .processedProcessNodes(Set.of("S05"))
                 .self(PlayerState.builder(1)
                         .camp("RED")
                         .state("IDLE")
@@ -699,6 +869,7 @@ class ScoreRaiderStrategyTest {
                 .targetGateNodeId("S14")
                 .destinationNodeId("S15")
                 .graph(graph)
+                .processedProcessNodes(Set.of("S04"))
                 .self(PlayerState.builder(1)
                         .camp("RED")
                         .state("IDLE")
@@ -713,6 +884,36 @@ class ScoreRaiderStrategyTest {
                         .processRound(1)
                         .processType("CLAIM_TASK")
                         .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+    }
+
+    @Test
+    void avoidsBacktrackingToEarlierProcessStationAfterTakingBranchTask() {
+        ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
+        MapGraph graph = new MapGraph();
+        graph.addBidirectionalEdge("S03", "S02", 25);
+        graph.addBidirectionalEdge("S02", "S04", 20);
+        graph.addBidirectionalEdge("S04", "S14", 60);
+        graph.addBidirectionalEdge("S03", "S07", 54);
+        graph.addBidirectionalEdge("S07", "S09", 46);
+        graph.addBidirectionalEdge("S09", "S14", 40);
+        WorldState world = WorldState.builder()
+                .matchId("m-no-process-station-backtrack")
+                .round(100)
+                .targetGateNodeId("S14")
+                .destinationNodeId("S15")
+                .graph(graph)
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S03")
+                        .goodFruit(5)
+                        .build())
                 .build();
 
         RoleActionCommand action = strategy.decide(world).primaryAction();
@@ -744,6 +945,26 @@ class ScoreRaiderStrategyTest {
     }
 
     @Test
+    void processesServerReportedMandatoryStationEvenWhenMapOmitsProcessRound() {
+        ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
+        WorldState world = baseWorld()
+                .nodes(Map.of())
+                .processRequiredNodes(Set.of("S02"))
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S02")
+                        .goodFruit(4)
+                        .build())
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("PROCESS");
+        assertThat(action.getTargetNodeId()).isEqualTo("S02");
+    }
+
+    @Test
     void leavesMandatoryStationAfterProcessCompleteHasBeenObserved() {
         ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
         WorldState world = baseWorld()
@@ -751,7 +972,7 @@ class ScoreRaiderStrategyTest {
                         "S11", NodeState.builder("S11")
                                 .processRound(5)
                                 .build()))
-                .processedProcessNodes(java.util.Set.of("S11"))
+                .processedProcessNodes(Set.of("S11"))
                 .self(PlayerState.builder(1)
                         .camp("RED")
                         .state("IDLE")

@@ -21,6 +21,10 @@ public final class RoleActionCommand {
         return new RoleActionCommand("CLEAR", targetNodeId);
     }
 
+    public static RoleActionCommand process(String targetNodeId) {
+        return new RoleActionCommand("PROCESS", targetNodeId);
+    }
+
     public static RoleActionCommand verifyGate(String targetNodeId) {
         return new RoleActionCommand("VERIFY_GATE", targetNodeId);
     }

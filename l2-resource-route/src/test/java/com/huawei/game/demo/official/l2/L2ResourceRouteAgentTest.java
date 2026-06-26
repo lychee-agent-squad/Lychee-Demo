@@ -69,6 +69,86 @@ class L2ResourceRouteAgentTest {
     }
 
     @Test
+    void yieldsCurrentResourceClaimToLowerPlayerIdAtSameNode() {
+        L2ResourceRouteAgent agent = new L2ResourceRouteAgent(20);
+        agent.onStart(json("{\"map\":{\"edges\":[]}}"));
+
+        JSONObject root = json(agent.onInquire(json("""
+                {
+                  "matchId": "m-resource-yield",
+                  "round": 41,
+                  "nodes": [
+                    {
+                      "nodeId": "S07",
+                      "resourceStock": {"FAST_HORSE": 1}
+                    }
+                  ],
+                  "players": [
+                    {
+                      "playerId": 10,
+                      "state": "IDLE",
+                      "currentNodeId": "S07",
+                      "freshness": 90.0,
+                      "resources": {},
+                      "verified": false
+                    },
+                    {
+                      "playerId": 20,
+                      "state": "IDLE",
+                      "currentNodeId": "S07",
+                      "freshness": 90.0,
+                      "resources": {},
+                      "verified": false
+                    }
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(root).getString("action")).isEqualTo("WAIT");
+    }
+
+    @Test
+    void ignoresLowValueCurrentResourceToKeepDeliveryRouteMoving() {
+        L2ResourceRouteAgent agent = new L2ResourceRouteAgent(2);
+        agent.onStart(json("""
+                {
+                  "map": {
+                    "edges": [
+                      {"fromNode": "S04", "toNode": "S14", "distance": 20, "bidirectional": true}
+                    ]
+                  }
+                }
+                """));
+
+        JSONObject root = json(agent.onInquire(json("""
+                {
+                  "matchId": "m-low-resource",
+                  "round": 41,
+                  "nodes": [
+                    {
+                      "nodeId": "S04",
+                      "resourceStock": {"BOAT_RIGHT": 1}
+                    }
+                  ],
+                  "players": [
+                    {
+                      "playerId": 2,
+                      "state": "IDLE",
+                      "currentNodeId": "S04",
+                      "freshness": 90.0,
+                      "resources": {},
+                      "verified": false
+                    }
+                  ]
+                }
+                """)));
+
+        JSONObject action = firstAction(root);
+        assertThat(action.getString("action")).isEqualTo("MOVE");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S14");
+    }
+
+    @Test
     void claimsActiveLowRiskTaskAtCurrentNode() {
         L2ResourceRouteAgent agent = new L2ResourceRouteAgent(2);
         agent.onStart(json("{\"map\":{\"edges\":[]}}"));
@@ -193,6 +273,84 @@ class L2ResourceRouteAgentTest {
         JSONObject action = firstAction(root);
         assertThat(action.getString("action")).isEqualTo("MOVE");
         assertThat(action.getString("targetNodeId")).isEqualTo("S02");
+    }
+
+    @Test
+    void processesCurrentConfiguredStationBeforeLeavingIt() {
+        L2ResourceRouteAgent agent = new L2ResourceRouteAgent(2);
+        agent.onStart(json("""
+                {
+                  "edges": [
+                    {"fromNodeId": "S02", "toNodeId": "S14", "distance": 30, "bidirectional": true}
+                  ]
+                }
+                """));
+
+        JSONObject root = json(agent.onInquire(json("""
+                {
+                  "matchId": "m-process-station",
+                  "round": 49,
+                  "nodes": [
+                    {"nodeId": "S02", "processType": "TRANSFER", "processRound": 4}
+                  ],
+                  "players": [
+                    {
+                      "playerId": 2,
+                      "state": "IDLE",
+                      "currentNodeId": "S02",
+                      "freshness": 90.0,
+                      "resources": {},
+                      "verified": false
+                    }
+                  ]
+                }
+                """)));
+
+        JSONObject action = firstAction(root);
+        assertThat(action.getString("action")).isEqualTo("PROCESS");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S02");
+    }
+
+    @Test
+    void yieldsProcessStationToLowerPlayerIdAtSameNode() {
+        L2ResourceRouteAgent agent = new L2ResourceRouteAgent(20);
+        agent.onStart(json("""
+                {
+                  "edges": [
+                    {"fromNodeId": "S02", "toNodeId": "S14", "distance": 30, "bidirectional": true}
+                  ]
+                }
+                """));
+
+        JSONObject root = json(agent.onInquire(json("""
+                {
+                  "matchId": "m-process-yield",
+                  "round": 49,
+                  "nodes": [
+                    {"nodeId": "S02", "processType": "TRANSFER", "processRound": 4}
+                  ],
+                  "players": [
+                    {
+                      "playerId": 10,
+                      "state": "IDLE",
+                      "currentNodeId": "S02",
+                      "freshness": 90.0,
+                      "resources": {},
+                      "verified": false
+                    },
+                    {
+                      "playerId": 20,
+                      "state": "IDLE",
+                      "currentNodeId": "S02",
+                      "freshness": 90.0,
+                      "resources": {},
+                      "verified": false
+                    }
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(root).getString("action")).isEqualTo("WAIT");
     }
 
     @Test

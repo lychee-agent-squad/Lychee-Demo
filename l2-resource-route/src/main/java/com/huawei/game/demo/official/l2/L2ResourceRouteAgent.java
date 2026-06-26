@@ -19,9 +19,13 @@ public final class L2ResourceRouteAgent implements DemoAgent {
     private static final String VERIFY_GATE_NODE_ID = "S14";
     private static final String TERMINAL_NODE_ID = "S15";
     private static final double ICE_BOX_FRESHNESS_THRESHOLD = 76.0D;
+    private static final int MIN_CURRENT_RESOURCE_VALUE = 70;
 
     private final int playerId;
+    private final Set<String> processedNodeIds = new HashSet<>();
     private MapGraph graph = new MapGraph();
+    private String pendingProcessNodeId = "";
+    private boolean pendingProcessObserved;
 
     public L2ResourceRouteAgent(int playerId) {
         this.playerId = playerId;
@@ -30,6 +34,9 @@ public final class L2ResourceRouteAgent implements DemoAgent {
     @Override
     public void onStart(JSONObject startData) {
         graph = MapGraph.fromStart(startData);
+        processedNodeIds.clear();
+        pendingProcessNodeId = "";
+        pendingProcessObserved = false;
         LOG.info("L2 收到 start，已初始化路线图。playerId={}", playerId);
     }
 
@@ -37,6 +44,7 @@ public final class L2ResourceRouteAgent implements DemoAgent {
     public String onInquire(JSONObject inquireData) {
         graph.addEdges(inquireData.getJSONArray("edges"));
         graph.updateBlockedNodes(inquireData.getJSONArray("nodes"));
+        rememberCompletedProcesses(inquireData);
         String matchId = inquireData.getString("matchId");
         int round = inquireData.getIntValue("round");
         Optional<JSONObject> playerState = playerState(inquireData);
@@ -56,6 +64,10 @@ public final class L2ResourceRouteAgent implements DemoAgent {
         }
 
         String state = playerState.getString("state");
+        String currentNodeId = playerState.getString("currentNodeId");
+        currentNodeId = currentNodeId == null ? "" : currentNodeId;
+        rememberObservedProcessProgress(currentNodeId, state);
+
         if (isBusy(state)) {
             return decision(round, playerState, RoleActionCommand.waitAction(), "正在处理/争夺/休整中，等待服务端结算");
         }
@@ -66,8 +78,6 @@ public final class L2ResourceRouteAgent implements DemoAgent {
                     "移动中，继续沿服务端下发的 nextNodeId 前进");
         }
 
-        String currentNodeId = playerState.getString("currentNodeId");
-        currentNodeId = currentNodeId == null ? "" : currentNodeId;
         if (currentNodeId.isBlank()) {
             return decision(round, playerState, RoleActionCommand.waitAction(), "当前位置缺失，保守等待");
         }
@@ -90,12 +100,24 @@ public final class L2ResourceRouteAgent implements DemoAgent {
 
         Optional<RoleActionCommand> currentResource = claimCurrentResource(currentNodeId, inquireData);
         if (currentResource.isPresent()) {
+            if (shouldYieldSameNodeObject(currentNodeId, inquireData)) {
+                return decision(round, playerState, RoleActionCommand.waitAction(),
+                        "同节点双方同时争抢资源，按 playerId 让拍避免三拍窗口平局循环");
+            }
             return decision(round, playerState, currentResource.get(), "当前位置有高价值公开资源，优先领取");
         }
 
         Optional<RoleActionCommand> currentTask = claimCurrentTask(currentNodeId, inquireData);
         if (currentTask.isPresent()) {
             return decision(round, playerState, currentTask.get(), "当前位置存在低风险活跃任务，优先处理");
+        }
+
+        if (requiresProcess(currentNodeId, inquireData)) {
+            if (shouldYieldSameNodeObject(currentNodeId, inquireData)) {
+                return decision(round, playerState, RoleActionCommand.waitAction(),
+                        "同节点双方同时需要 PROCESS，按 playerId 让拍避免三拍窗口平局循环");
+            }
+            return submitProcess(round, playerState, currentNodeId);
         }
 
         Set<String> weatherPenalties = weatherPenalties(inquireData.getJSONObject("weather"));
@@ -133,6 +155,103 @@ public final class L2ResourceRouteAgent implements DemoAgent {
                 .orElseGet(() -> decision(round, playerState, RoleActionCommand.waitAction(), waitReason));
     }
 
+    private RoleActionCommand submitProcess(int round, JSONObject playerState, String currentNodeId) {
+        pendingProcessNodeId = currentNodeId;
+        pendingProcessObserved = false;
+        return decision(round, playerState, RoleActionCommand.process(currentNodeId),
+                "当前节点配置了站点处理，先提交 PROCESS 再离站");
+    }
+
+    private boolean requiresProcess(String currentNodeId, JSONObject inquireData) {
+        if (!hasText(currentNodeId) || processedNodeIds.contains(currentNodeId)) {
+            return false;
+        }
+        Optional<JSONObject> currentNode = nodeById(inquireData.getJSONArray("nodes"), currentNodeId);
+        if (currentNode.isEmpty()) {
+            return false;
+        }
+        JSONObject node = currentNode.get();
+        String processType = node.getString("processType");
+        return hasText(processType) && !"VERIFY".equals(processType) && node.getIntValue("processRound") > 0;
+    }
+
+    private boolean shouldYieldSameNodeObject(String currentNodeId, JSONObject inquireData) {
+        JSONArray players = inquireData.getJSONArray("players");
+        if (players == null) {
+            return false;
+        }
+        for (int i = 0; i < players.size(); i++) {
+            JSONObject player = players.getJSONObject(i);
+            if (player == null || player.getIntValue("playerId") == playerId) {
+                continue;
+            }
+            if (player.getIntValue("playerId") < playerId
+                    && currentNodeId.equals(player.getString("currentNodeId"))
+                    && !player.getBooleanValue("delivered")
+                    && !"MOVING".equals(player.getString("state"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Optional<JSONObject> nodeById(JSONArray nodes, String nodeId) {
+        if (nodes == null || !hasText(nodeId)) {
+            return Optional.empty();
+        }
+        for (int i = 0; i < nodes.size(); i++) {
+            JSONObject node = nodes.getJSONObject(i);
+            if (node != null && nodeId.equals(node.getString("nodeId"))) {
+                return Optional.of(node);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private void rememberObservedProcessProgress(String currentNodeId, String state) {
+        if (!hasText(pendingProcessNodeId) || !pendingProcessNodeId.equals(currentNodeId)) {
+            return;
+        }
+        if ("PROCESSING".equals(state)) {
+            pendingProcessObserved = true;
+            return;
+        }
+        if (pendingProcessObserved && !isBusy(state)) {
+            processedNodeIds.add(pendingProcessNodeId);
+            pendingProcessNodeId = "";
+            pendingProcessObserved = false;
+        }
+    }
+
+    private void rememberCompletedProcesses(JSONObject inquireData) {
+        rememberCompletedProcesses(inquireData.getJSONArray("events"));
+        rememberCompletedProcesses(inquireData.getJSONArray("messages"));
+    }
+
+    private void rememberCompletedProcesses(JSONArray events) {
+        if (events == null) {
+            return;
+        }
+        for (int i = 0; i < events.size(); i++) {
+            JSONObject event = events.getJSONObject(i);
+            if (event == null || !"PROCESS_COMPLETE".equals(event.getString("type"))) {
+                continue;
+            }
+            JSONObject payload = event.getJSONObject("payload");
+            if (payload == null || payload.getIntValue("playerId") != playerId) {
+                continue;
+            }
+            String nodeId = payload.getString("targetNodeId");
+            if (hasText(nodeId)) {
+                processedNodeIds.add(nodeId);
+                if (nodeId.equals(pendingProcessNodeId)) {
+                    pendingProcessNodeId = "";
+                    pendingProcessObserved = false;
+                }
+            }
+        }
+    }
+
     private Optional<RoleActionCommand> usefulResourceUse(JSONObject playerState) {
         JSONObject resources = playerState.getJSONObject("resources");
         double freshness = playerState.getDoubleValue("freshness");
@@ -151,6 +270,7 @@ public final class L2ResourceRouteAgent implements DemoAgent {
 
     private Optional<RoleActionCommand> claimCurrentResource(String currentNodeId, JSONObject inquireData) {
         return bestResourceAt(currentNodeId, inquireData.getJSONArray("nodes"))
+                .filter(resource -> resourceValue(resource) >= MIN_CURRENT_RESOURCE_VALUE)
                 .map(resource -> RoleActionCommand.claimResource(currentNodeId, resource));
     }
 
@@ -399,4 +519,3 @@ public final class L2ResourceRouteAgent implements DemoAgent {
         return action;
     }
 }
-

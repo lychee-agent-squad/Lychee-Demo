@@ -12,12 +12,14 @@ import java.util.OptionalInt;
 public final class LeaderboardChampionStrategy {
     private static final double ICE_BOX_FRESHNESS_THRESHOLD = 84.0D;
     private static final int MIN_CLAIM_RESOURCE_VALUE = 70;
-    private static final int TASK_DETOUR_SCORE_MULTIPLIER = 2;
+    private static final int TASK_DETOUR_SCORE_MULTIPLIER = 4;
     private static final int OCCUPIED_CONTEST_POINT_PENALTY = 120;
     private static final int INCOMING_CONTEST_POINT_PENALTY = 80;
     private static final int FIRST_DOCK_CONTENTION_PENALTY = 120;
+    private static final int FIRST_DOCK_TASK_PRIORITY_BONUS = 1;
     private static final int BACKTRACK_NODE_PENALTY = 300;
     private static final String FIRST_DOCK_CONTEST_NODE_ID = "S04";
+    private static final String FAST_HORSE_RESOURCE_TYPE = "FAST_HORSE";
 
     private final L5StrategyConfig config;
     private int guardAttempts;
@@ -49,18 +51,33 @@ public final class LeaderboardChampionStrategy {
             return Decision.single(RoleActionCommand.deliver(), "deliver after verification");
         }
 
-        Optional<RoleActionCommand> resourceUse = usefulResourceUse(self);
+        Optional<TaskState> currentTaskState = currentTaskState(world, self.currentNodeId());
+        Optional<RoleActionCommand> currentTask = currentTaskState
+                .map(TaskState::taskId)
+                .map(RoleActionCommand::claimTask);
+        Optional<RoleActionCommand> currentTaskResource = claimResourceBeforeCurrentTask(
+                world,
+                self.currentNodeId(),
+                currentTaskState);
+        if (currentTaskResource.isPresent()) {
+            return Decision.single(currentTaskResource.get(), "claim resource needed by current task before task claim");
+        }
+        Optional<RoleActionCommand> resourceUse = usefulResourceUse(self, currentTask.isPresent());
         if (resourceUse.isPresent()) {
             return Decision.single(resourceUse.get(), "use movement or freshness resource before spending route time");
         }
-        Optional<RoleActionCommand> currentResource = claimCurrentResource(world, self, self.currentNodeId());
-        if (currentResource.isPresent()) {
-            return Decision.single(currentResource.get(), "claim high-value resource before leaving current node");
+        Optional<RoleActionCommand> currentResource = claimCurrentResource(world, self.currentNodeId());
+        if (currentResource.isPresent()
+                && hasOpponentAtCurrentNode(world, self.currentNodeId())
+                && !isResourceNeededByCurrentTask(currentResource.get(), currentTaskState)) {
+            return Decision.single(currentResource.get(), "claim contested high-value resource before current task");
         }
-        Optional<RoleActionCommand> currentTask = claimCurrentTask(world, self.currentNodeId());
         if (currentTask.isPresent()) {
             taskClaims++;
             return Decision.single(currentTask.get(), "claim low-risk current task before leaving current node");
+        }
+        if (currentResource.isPresent()) {
+            return Decision.single(currentResource.get(), "claim high-value resource before leaving current node");
         }
 
         String goal = self.verified() ? world.destinationNodeId() : world.targetGateNodeId();
@@ -103,14 +120,17 @@ public final class LeaderboardChampionStrategy {
         return Decision.single(RoleActionCommand.moveTo(nextNodeId), "move toward current goal");
     }
 
-    private Optional<RoleActionCommand> usefulResourceUse(PlayerState self) {
+    private Optional<RoleActionCommand> usefulResourceUse(PlayerState self, boolean hasCurrentTask) {
         if (self.resourceCount("ICE_BOX") > 0
                 && self.freshness() > 0.0D
                 && self.freshness() <= ICE_BOX_FRESHNESS_THRESHOLD) {
             return Optional.of(RoleActionCommand.useResource("ICE_BOX"));
         }
-        if (!self.hasActiveMoveBuff() && self.resourceCount("FAST_HORSE") > 0) {
-            return Optional.of(RoleActionCommand.useResource("FAST_HORSE"));
+        if (hasCurrentTask) {
+            return Optional.empty();
+        }
+        if (!self.hasActiveMoveBuff() && self.resourceCount(FAST_HORSE_RESOURCE_TYPE) > 0) {
+            return Optional.of(RoleActionCommand.useResource(FAST_HORSE_RESOURCE_TYPE));
         }
         if (!self.hasActiveMoveBuff() && self.resourceCount("SHORT_HORSE") > 0) {
             return Optional.of(RoleActionCommand.useResource("SHORT_HORSE"));
@@ -118,25 +138,21 @@ public final class LeaderboardChampionStrategy {
         return Optional.empty();
     }
 
-    private Optional<RoleActionCommand> claimCurrentResource(WorldState world, PlayerState self, String currentNodeId) {
+    private Optional<RoleActionCommand> claimCurrentResource(WorldState world, String currentNodeId) {
         if (currentNodeId == null || currentNodeId.isBlank()) {
-            return Optional.empty();
-        }
-        if (opponentOnSameNode(world, self, currentNodeId)) {
             return Optional.empty();
         }
         return world.node(currentNodeId).bestResourceTypeAtLeast(MIN_CLAIM_RESOURCE_VALUE)
                 .map(resourceType -> RoleActionCommand.claimResource(currentNodeId, resourceType));
     }
 
-    private boolean opponentOnSameNode(WorldState world, PlayerState self, String nodeId) {
-        return world.opponents().stream()
-                .anyMatch(opponent -> nodeId.equals(opponent.currentNodeId())
-                        && !nodeId.equals(world.targetGateNodeId())
-                        && !nodeId.equals(world.destinationNodeId()));
+    private boolean hasOpponentAtCurrentNode(WorldState world, String currentNodeId) {
+        return currentNodeId != null
+                && !currentNodeId.isBlank()
+                && world.opponents().stream().anyMatch(opponent -> currentNodeId.equals(opponent.currentNodeId()));
     }
 
-    private Optional<RoleActionCommand> claimCurrentTask(WorldState world, String currentNodeId) {
+    private Optional<TaskState> currentTaskState(WorldState world, String currentNodeId) {
         if (currentNodeId == null || currentNodeId.isBlank()) {
             return Optional.empty();
         }
@@ -146,9 +162,34 @@ public final class LeaderboardChampionStrategy {
         return world.tasks().stream()
                 .filter(task -> task.isLowRiskAt(currentNodeId, world.round()))
                 .sorted((left, right) -> Integer.compare(right.score(), left.score()))
-                .map(TaskState::taskId)
-                .findFirst()
-                .map(RoleActionCommand::claimTask);
+                .findFirst();
+    }
+
+    private Optional<RoleActionCommand> claimResourceBeforeCurrentTask(
+            WorldState world,
+            String currentNodeId,
+            Optional<TaskState> currentTask) {
+        if (currentNodeId == null || currentNodeId.isBlank() || currentTask.isEmpty()) {
+            return Optional.empty();
+        }
+        if (!"CLAIM_TASK".equals(currentTask.get().processType())) {
+            return Optional.empty();
+        }
+        if (hasOpponentAtCurrentNode(world, currentNodeId)) {
+            return Optional.empty();
+        }
+        if (world.node(currentNodeId).resourceStock().getOrDefault(FAST_HORSE_RESOURCE_TYPE, 0) <= 0) {
+            return Optional.empty();
+        }
+        return Optional.of(RoleActionCommand.claimResource(currentNodeId, FAST_HORSE_RESOURCE_TYPE));
+    }
+
+    private boolean isResourceNeededByCurrentTask(
+            RoleActionCommand resourceClaim,
+            Optional<TaskState> currentTask) {
+        return currentTask.isPresent()
+                && "CLAIM_TASK".equals(currentTask.get().processType())
+                && FAST_HORSE_RESOURCE_TYPE.equals(resourceClaim.getResourceType());
     }
 
     private Optional<String> nextHopTowardReachableTask(
@@ -165,7 +206,7 @@ public final class LeaderboardChampionStrategy {
         }
 
         String bestTaskNodeId = null;
-        int bestScore = 0;
+        int bestPriorityScore = 0;
         int bestCost = Integer.MAX_VALUE;
         for (TaskState task : world.tasks()) {
             if (!isReachableLowRiskTask(world, currentNodeId, goal, penalties, direct.getAsInt(), task)) {
@@ -177,9 +218,10 @@ public final class LeaderboardChampionStrategy {
                 continue;
             }
             int totalCost = toTask.getAsInt() + fromTask.getAsInt();
-            if (task.score() > bestScore || task.score() == bestScore && totalCost < bestCost) {
+            int priorityScore = taskPriorityScore(world, currentNodeId, task);
+            if (priorityScore > bestPriorityScore || priorityScore == bestPriorityScore && totalCost < bestCost) {
                 bestTaskNodeId = task.nodeId();
-                bestScore = task.score();
+                bestPriorityScore = priorityScore;
                 bestCost = totalCost;
             }
         }
@@ -222,6 +264,35 @@ public final class LeaderboardChampionStrategy {
         return totalCost <= directDistance + detourBudget;
     }
 
+    private int taskPriorityScore(WorldState world, String currentNodeId, TaskState task) {
+        int priorityScore = task.score();
+        if (isSharedCheckpointFirstDockTask(world, currentNodeId, task)
+                && !isOpponentCommittedToNode(world, FIRST_DOCK_CONTEST_NODE_ID)) {
+            return priorityScore + FIRST_DOCK_TASK_PRIORITY_BONUS;
+        }
+        return priorityScore;
+    }
+
+    private boolean isSharedCheckpointFirstDockTask(WorldState world, String currentNodeId, TaskState task) {
+        return FIRST_DOCK_CONTEST_NODE_ID.equals(task.nodeId())
+                && hasSharedCheckpointContention(world, currentNodeId);
+    }
+
+    private boolean hasSharedCheckpointContention(WorldState world, String currentNodeId) {
+        return currentNodeId != null
+                && !currentNodeId.isBlank()
+                && world.opponents().stream()
+                        .anyMatch(opponent -> currentNodeId.equals(opponent.currentNodeId()));
+    }
+
+    private boolean isOpponentCommittedToNode(WorldState world, String nodeId) {
+        return nodeId != null
+                && !nodeId.isBlank()
+                && world.opponents().stream()
+                        .anyMatch(opponent -> nodeId.equals(opponent.currentNodeId())
+                                || nodeId.equals(opponent.nextNodeId()));
+    }
+
     private int routeRank(String nodeId) {
         if (nodeId == null || nodeId.length() < 2 || nodeId.charAt(0) != 'S') {
             return 0;
@@ -261,7 +332,7 @@ public final class LeaderboardChampionStrategy {
     }
 
     private boolean canSetGuard(WorldState world, PlayerState self) {
-        if (!config.keyGuardNodes().contains(self.currentNodeId())) {
+        if (self.currentNodeId() == null || self.currentNodeId().isBlank()) {
             return false;
         }
         if (guardAttempts >= config.maxGuardAttempts()) {
@@ -273,7 +344,28 @@ public final class LeaderboardChampionStrategy {
         if (world.node(self.currentNodeId()).guard().active()) {
             return false;
         }
-        return world.opponents().stream().anyMatch(opponent -> routeStillContains(world, opponent, self.currentNodeId()));
+        if (!isConfiguredGuardNode(self.currentNodeId()) && !isDynamicRouteChokePoint(world, self.currentNodeId())) {
+            return false;
+        }
+        return world.opponents().stream()
+                .anyMatch(opponent -> routeStillContains(world, opponent, self.currentNodeId())
+                        && !canBreakMultipleLateGuards(opponent));
+    }
+
+    private boolean isConfiguredGuardNode(String nodeId) {
+        return config.keyGuardNodes().contains(nodeId);
+    }
+
+    private boolean isDynamicRouteChokePoint(WorldState world, String nodeId) {
+        if (nodeId.equals(world.targetGateNodeId()) || nodeId.equals(world.destinationNodeId())) {
+            return false;
+        }
+        return world.opponents().stream().anyMatch(opponent -> routeStillContains(world, opponent, nodeId));
+    }
+
+    private boolean canBreakMultipleLateGuards(PlayerState opponent) {
+        return opponent.goodFruit() >= config.breakGuardGoodFruit()
+                && opponent.badFruit() > config.breakGuardBadFruit();
     }
 
     private boolean routeStillContains(WorldState world, PlayerState opponent, String nodeId) {
@@ -315,9 +407,7 @@ public final class LeaderboardChampionStrategy {
     }
 
     private void addFirstDockContentionPenalty(WorldState world, PlayerState self, Map<String, Integer> penalties) {
-        boolean sameCheckpointContention = world.opponents().stream()
-                .anyMatch(opponent -> self.currentNodeId().equals(opponent.currentNodeId()));
-        if (!sameCheckpointContention) {
+        if (!hasSharedCheckpointContention(world, self.currentNodeId())) {
             return;
         }
         String goal = self.verified() ? world.destinationNodeId() : world.targetGateNodeId();

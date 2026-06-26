@@ -12,10 +12,10 @@ import java.util.OptionalInt;
 public final class ContestControllerStrategy {
     private static final double ICE_BOX_FRESHNESS_THRESHOLD = 84.0D;
     private static final int MIN_CLAIM_RESOURCE_VALUE = 70;
-    private static final int TASK_DETOUR_SCORE_MULTIPLIER = 2;
-    private static final int OCCUPIED_CONTEST_POINT_PENALTY = 120;
-    private static final int INCOMING_CONTEST_POINT_PENALTY = 80;
-    private static final int FIRST_DOCK_CONTENTION_PENALTY = 120;
+    private static final int TASK_DETOUR_SCORE_MULTIPLIER = 4;
+    private static final int OCCUPIED_CONTEST_POINT_PENALTY = 40;
+    private static final int INCOMING_CONTEST_POINT_PENALTY = 30;
+    private static final int FIRST_DOCK_CONTENTION_PENALTY = 30;
     private static final int BACKTRACK_NODE_PENALTY = 300;
     private static final String FIRST_DOCK_CONTEST_NODE_ID = "S04";
 
@@ -53,14 +53,14 @@ public final class ContestControllerStrategy {
         if (resourceUse.isPresent()) {
             return Decision.single(resourceUse.get(), "use movement or freshness resource before spending route time");
         }
-        Optional<RoleActionCommand> currentResource = claimCurrentResource(world, self, self.currentNodeId());
-        if (currentResource.isPresent()) {
-            return Decision.single(currentResource.get(), "claim high-value resource before leaving current node");
-        }
         Optional<RoleActionCommand> currentTask = claimCurrentTask(world, self.currentNodeId());
         if (currentTask.isPresent()) {
             taskClaims++;
             return Decision.single(currentTask.get(), "claim low-risk current task before leaving current node");
+        }
+        Optional<RoleActionCommand> currentResource = claimCurrentResource(world, self, self.currentNodeId());
+        if (currentResource.isPresent()) {
+            return Decision.single(currentResource.get(), "claim high-value resource before leaving current node");
         }
 
         String goal = self.verified() ? world.destinationNodeId() : world.targetGateNodeId();
@@ -122,18 +122,8 @@ public final class ContestControllerStrategy {
         if (currentNodeId == null || currentNodeId.isBlank()) {
             return Optional.empty();
         }
-        if (opponentOnSameNode(world, self, currentNodeId)) {
-            return Optional.empty();
-        }
         return world.node(currentNodeId).bestResourceTypeAtLeast(MIN_CLAIM_RESOURCE_VALUE)
                 .map(resourceType -> RoleActionCommand.claimResource(currentNodeId, resourceType));
-    }
-
-    private boolean opponentOnSameNode(WorldState world, PlayerState self, String nodeId) {
-        return world.opponents().stream()
-                .anyMatch(opponent -> nodeId.equals(opponent.currentNodeId())
-                        && !nodeId.equals(world.targetGateNodeId())
-                        && !nodeId.equals(world.destinationNodeId()));
     }
 
     private Optional<RoleActionCommand> claimCurrentTask(WorldState world, String currentNodeId) {
@@ -261,7 +251,7 @@ public final class ContestControllerStrategy {
     }
 
     private boolean canSetGuard(WorldState world, PlayerState self) {
-        if (!config.keyGuardNodes().contains(self.currentNodeId())) {
+        if (self.currentNodeId() == null || self.currentNodeId().isBlank()) {
             return false;
         }
         if (guardAttempts >= config.maxGuardAttempts()) {
@@ -273,7 +263,21 @@ public final class ContestControllerStrategy {
         if (world.node(self.currentNodeId()).guard().active()) {
             return false;
         }
+        if (!isConfiguredGuardNode(self.currentNodeId()) && !isDynamicRouteChokePoint(world, self.currentNodeId())) {
+            return false;
+        }
         return world.opponents().stream().anyMatch(opponent -> routeStillContains(world, opponent, self.currentNodeId()));
+    }
+
+    private boolean isConfiguredGuardNode(String nodeId) {
+        return config.keyGuardNodes().contains(nodeId);
+    }
+
+    private boolean isDynamicRouteChokePoint(WorldState world, String nodeId) {
+        if (nodeId.equals(world.targetGateNodeId()) || nodeId.equals(world.destinationNodeId())) {
+            return false;
+        }
+        return world.opponents().stream().anyMatch(opponent -> routeStillContains(world, opponent, nodeId));
     }
 
     private boolean routeStillContains(WorldState world, PlayerState opponent, String nodeId) {

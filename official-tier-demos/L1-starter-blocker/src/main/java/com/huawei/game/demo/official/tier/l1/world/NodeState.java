@@ -5,6 +5,10 @@ import java.util.Optional;
 
 public final class NodeState {
     private final String nodeId;
+    private final String nodeType;
+    private final String processType;
+    private final boolean terminal;
+    private final boolean start;
     private final boolean hasObstacle;
     private final GuardState guard;
     private final int processRound;
@@ -12,6 +16,10 @@ public final class NodeState {
 
     private NodeState(Builder builder) {
         this.nodeId = builder.nodeId;
+        this.nodeType = builder.nodeType == null ? "" : builder.nodeType;
+        this.processType = builder.processType == null ? "" : builder.processType;
+        this.terminal = builder.terminal;
+        this.start = builder.start;
         this.hasObstacle = builder.hasObstacle;
         this.guard = builder.guard == null ? GuardState.none() : builder.guard;
         this.processRound = builder.processRound;
@@ -24,6 +32,22 @@ public final class NodeState {
 
     public String nodeId() {
         return nodeId;
+    }
+
+    public String nodeType() {
+        return nodeType;
+    }
+
+    public String processType() {
+        return processType;
+    }
+
+    public boolean terminal() {
+        return terminal;
+    }
+
+    public boolean start() {
+        return start;
     }
 
     public boolean hasObstacle() {
@@ -40,6 +64,20 @@ public final class NodeState {
 
     public boolean requiresProcess() {
         return processRound > 0;
+    }
+
+    public boolean isGateCandidate() {
+        return containsIgnoreCase(nodeType, "GATE")
+                || containsIgnoreCase(nodeType, "VERIFY")
+                || containsIgnoreCase(processType, "GATE")
+                || containsIgnoreCase(processType, "VERIFY");
+    }
+
+    public boolean isDestinationCandidate() {
+        return terminal
+                || containsIgnoreCase(nodeType, "TERMINAL")
+                || containsIgnoreCase(nodeType, "FINISH")
+                || containsIgnoreCase(nodeType, "DESTINATION");
     }
 
     public Map<String, Integer> resourceStock() {
@@ -85,8 +123,16 @@ public final class NodeState {
         };
     }
 
+    private static boolean containsIgnoreCase(String value, String token) {
+        return value != null && value.toUpperCase(java.util.Locale.ROOT).contains(token);
+    }
+
     public static final class Builder {
         private final String nodeId;
+        private String nodeType;
+        private String processType;
+        private boolean terminal;
+        private boolean start;
         private boolean hasObstacle;
         private GuardState guard;
         private int processRound;
@@ -94,6 +140,26 @@ public final class NodeState {
 
         private Builder(String nodeId) {
             this.nodeId = nodeId;
+        }
+
+        public Builder nodeType(String value) {
+            this.nodeType = value;
+            return this;
+        }
+
+        public Builder processType(String value) {
+            this.processType = value;
+            return this;
+        }
+
+        public Builder terminal(boolean value) {
+            this.terminal = value;
+            return this;
+        }
+
+        public Builder start(boolean value) {
+            this.start = value;
+            return this;
         }
 
         public Builder hasObstacle(boolean value) {

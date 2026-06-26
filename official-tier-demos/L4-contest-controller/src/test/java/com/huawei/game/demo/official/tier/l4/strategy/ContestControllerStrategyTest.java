@@ -41,6 +41,40 @@ class ContestControllerStrategyTest {
     }
 
     @Test
+    void setsGuardOnDynamicRouteChokePointWhenMapNodeIdsChange() {
+        ContestControllerStrategy strategy = new ContestControllerStrategy(L4StrategyConfig.defaultConfig());
+        MapGraph graph = new MapGraph();
+        graph.addBidirectionalEdge("START_A", "CROSS_A", 10);
+        graph.addBidirectionalEdge("CROSS_A", "GATE_A", 10);
+        graph.addBidirectionalEdge("GATE_A", "FINISH_A", 10);
+        WorldState world = WorldState.builder()
+                .matchId("m-dynamic-guard")
+                .round(12)
+                .targetGateNodeId("GATE_A")
+                .destinationNodeId("FINISH_A")
+                .graph(graph)
+                .nodes(Map.of())
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("CROSS_A")
+                        .goodFruit(3)
+                        .badFruit(1)
+                        .build())
+                .opponents(List.of(PlayerState.builder(2)
+                        .camp("BLUE")
+                        .state("IDLE")
+                        .currentNodeId("START_A")
+                        .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("SET_GUARD");
+        assertThat(action.getTargetNodeId()).isEqualTo("CROSS_A");
+    }
+
+    @Test
     void movesInsteadOfGuardingWhenResourcesAreTooLowOrAttemptsAreExhausted() {
         ContestControllerStrategy strategy = new ContestControllerStrategy(L4StrategyConfig.builder()
                 .maxGuardAttempts(0)
@@ -386,6 +420,38 @@ class ContestControllerStrategyTest {
     }
 
     @Test
+    void claimsCurrentHighScoreTaskBeforeCurrentHighValueResource() {
+        ContestControllerStrategy strategy = new ContestControllerStrategy(L4StrategyConfig.defaultConfig());
+        WorldState world = baseWorld()
+                .round(170)
+                .nodes(Map.of(
+                        "S07", NodeState.builder("S07")
+                                .resourceStock(Map.of("ICE_BOX", 1, "SHORT_HORSE", 1))
+                                .build()))
+                .tasks(List.of(TaskState.builder("task-s07")
+                        .nodeId("S07")
+                        .score(30)
+                        .active(true)
+                        .expireRound(320)
+                        .processRound(1)
+                        .processType("CLAIM_TASK")
+                        .build()))
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S07")
+                        .goodFruit(5)
+                        .badFruit(1)
+                        .build())
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("task-s07");
+    }
+
+    @Test
     void defaultProfileCanClaimSecondTaskToBeatD20() {
         ContestControllerStrategy strategy = new ContestControllerStrategy(L4StrategyConfig.defaultConfig());
 
@@ -503,7 +569,7 @@ class ContestControllerStrategyTest {
     }
 
     @Test
-    void avoidsAlreadyOccupiedContestPointWhenCleanAlternativeExists() {
+    void takesShorterOccupiedContestRouteWhenItImprovesScoringPressure() {
         ContestControllerStrategy strategy = new ContestControllerStrategy(L4StrategyConfig.defaultConfig());
         MapGraph graph = new MapGraph();
         graph.addBidirectionalEdge("S02", "S04", 20);
@@ -535,11 +601,11 @@ class ContestControllerStrategyTest {
         RoleActionCommand action = strategy.decide(world).primaryAction();
 
         assertThat(action.getAction()).isEqualTo("MOVE");
-        assertThat(action.getTargetNodeId()).isEqualTo("S03");
+        assertThat(action.getTargetNodeId()).isEqualTo("S04");
     }
 
     @Test
-    void avoidsFirstDockContestWhenLowerPlayerIdWouldLoseTieBreak() {
+    void takesFirstDockContestWhenItUnlocksFasterScoringRoute() {
         ContestControllerStrategy strategy = new ContestControllerStrategy(L4StrategyConfig.defaultConfig());
         MapGraph graph = new MapGraph();
         graph.addBidirectionalEdge("S02", "S04", 20);
@@ -576,11 +642,11 @@ class ContestControllerStrategyTest {
         RoleActionCommand action = strategy.decide(world).primaryAction();
 
         assertThat(action.getAction()).isEqualTo("MOVE");
-        assertThat(action.getTargetNodeId()).isEqualTo("S03");
+        assertThat(action.getTargetNodeId()).isEqualTo("S04");
     }
 
     @Test
-    void deniesCleanBranchWhenItHasFirstMovePriorityAtSameCheckpoint() {
+    void takesFirstDockRouteFromSameCheckpointWhenItImprovesScoringPressure() {
         ContestControllerStrategy strategy = new ContestControllerStrategy(L4StrategyConfig.defaultConfig());
         MapGraph graph = new MapGraph();
         graph.addBidirectionalEdge("S02", "S04", 20);
@@ -620,7 +686,7 @@ class ContestControllerStrategyTest {
         RoleActionCommand action = strategy.decide(world).primaryAction();
 
         assertThat(action.getAction()).isEqualTo("MOVE");
-        assertThat(action.getTargetNodeId()).isEqualTo("S03");
+        assertThat(action.getTargetNodeId()).isEqualTo("S04");
     }
 
     @Test
@@ -655,7 +721,7 @@ class ContestControllerStrategyTest {
     }
 
     @Test
-    void skipsCurrentResourceContestWhenOpponentIsOnSameNode() {
+    void claimsCurrentHighValueResourceEvenWhenOpponentIsOnSameNode() {
         ContestControllerStrategy strategy = new ContestControllerStrategy(L4StrategyConfig.defaultConfig());
         MapGraph graph = new MapGraph();
         graph.addBidirectionalEdge("S07", "S09", 46);
@@ -686,8 +752,9 @@ class ContestControllerStrategyTest {
 
         RoleActionCommand action = strategy.decide(world).primaryAction();
 
-        assertThat(action.getAction()).isEqualTo("MOVE");
-        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+        assertThat(action.getResourceType()).isEqualTo("ICE_BOX");
     }
 
     @Test
@@ -773,6 +840,42 @@ class ContestControllerStrategyTest {
         graph.addBidirectionalEdge("S07", "S09", 46);
         WorldState world = WorldState.builder()
                 .matchId("m-scoring-branch-detour")
+                .round(150)
+                .targetGateNodeId("S14")
+                .destinationNodeId("S15")
+                .graph(graph)
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S05")
+                        .goodFruit(5)
+                        .build())
+                .tasks(List.of(TaskState.builder("task-s07")
+                        .nodeId("S07")
+                        .score(30)
+                        .active(true)
+                        .expireRound(320)
+                        .processRound(1)
+                        .processType("CLAIM_TASK")
+                        .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+    }
+
+    @Test
+    void takesAmbitiousTaskDetourWhenExtraScoreCanBeatD20() {
+        ContestControllerStrategy strategy = new ContestControllerStrategy(L4StrategyConfig.defaultConfig());
+        MapGraph graph = new MapGraph();
+        graph.addBidirectionalEdge("S05", "S09", 30);
+        graph.addBidirectionalEdge("S09", "S14", 30);
+        graph.addBidirectionalEdge("S05", "S07", 70);
+        graph.addBidirectionalEdge("S07", "S09", 55);
+        WorldState world = WorldState.builder()
+                .matchId("m-ambitious-task-detour")
                 .round(150)
                 .targetGateNodeId("S14")
                 .destinationNodeId("S15")

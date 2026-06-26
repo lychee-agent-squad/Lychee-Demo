@@ -8,8 +8,8 @@ L2 是官方阶梯 demo 的资源对抗关。它延续 L1 的完赛和顺路阻�
 2. 避开可绕开的障碍路线，优先走资源收益更高的水路/主路。
 3. 当前节点有 `FAST_HORSE`、`ICE_BOX`、`SHORT_HORSE` 时优先领取。
 4. 马类资源拿到后尽早使用；`ICE_BOX` 只在鲜度较低时使用。
-5. 默认最多领取 2 个低风险任务，用任务分把强度抬到稳定压过 D20 的区间。
-6. 在 `S10/S11/S13/S14` 顺路设防，阻止资源贪心或直跑选手舒服过关。
+5. 默认最多领取 3 个低风险任务，用任务分把强度抬到更能压制生成型 demo 的区间。
+6. 在 `S03/S07/S10/S11/S13/S14` 顺路设防，阻止资源贪心或直跑选手舒服过关。
 
 ## 当前校准
 
@@ -43,8 +43,8 @@ java -jar target/l2-resource-interceptor-1.0.0-SNAPSHOT.jar \
 
 ```bash
 OFFICIAL_L2_INTENSITY=HIGH
-OFFICIAL_L2_MAX_GUARD_ATTEMPTS=3
-OFFICIAL_L2_MAX_TASK_CLAIMS=2
+OFFICIAL_L2_MAX_GUARD_ATTEMPTS=4
+OFFICIAL_L2_MAX_TASK_CLAIMS=4
 ```
 
 命令行参数优先于环境变量。
