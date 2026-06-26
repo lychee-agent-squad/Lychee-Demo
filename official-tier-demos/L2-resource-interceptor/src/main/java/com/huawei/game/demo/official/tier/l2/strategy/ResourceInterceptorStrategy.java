@@ -246,7 +246,7 @@ public final class ResourceInterceptorStrategy {
     }
 
     private boolean canSetGuard(WorldState world, PlayerState self) {
-        if (!config.keyGuardNodes().contains(self.currentNodeId())) {
+        if (self.currentNodeId() == null || self.currentNodeId().isBlank()) {
             return false;
         }
         if (guardAttempts >= config.maxGuardAttempts()) {
@@ -258,7 +258,21 @@ public final class ResourceInterceptorStrategy {
         if (world.node(self.currentNodeId()).guard().active()) {
             return false;
         }
+        if (!isConfiguredGuardNode(self.currentNodeId()) && !isDynamicRouteChokePoint(world, self.currentNodeId())) {
+            return false;
+        }
         return world.opponents().stream().anyMatch(opponent -> routeStillContains(world, opponent, self.currentNodeId()));
+    }
+
+    private boolean isConfiguredGuardNode(String nodeId) {
+        return config.keyGuardNodes().contains(nodeId);
+    }
+
+    private boolean isDynamicRouteChokePoint(WorldState world, String nodeId) {
+        if (nodeId.equals(world.targetGateNodeId()) || nodeId.equals(world.destinationNodeId())) {
+            return false;
+        }
+        return world.opponents().stream().anyMatch(opponent -> routeStillContains(world, opponent, nodeId));
     }
 
     private boolean routeStillContains(WorldState world, PlayerState opponent, String nodeId) {

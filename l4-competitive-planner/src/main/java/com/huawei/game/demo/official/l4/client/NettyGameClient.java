@@ -84,7 +84,11 @@ public final class NettyGameClient implements AutoCloseable {
                 case "start":
                     LOG.info("收到 start，初始化 Agent 并发送 ready。playerId={}", config.playerId());
                     agent.onStart(data);
-                    ctx.writeAndFlush(ProtocolMessages.ready(config.playerId()));
+                    int startRound = data.getIntValue("round");
+                    ctx.writeAndFlush(ProtocolMessages.ready(
+                            config.playerId(),
+                            data.getString("matchId"),
+                            startRound > 0 ? startRound : 1));
                     break;
                 case "inquire":
                     LOG.info("收到 inquire。matchId={}, round={}", data.getString("matchId"),
@@ -127,4 +131,3 @@ public final class NettyGameClient implements AutoCloseable {
         }
     }
 }
-

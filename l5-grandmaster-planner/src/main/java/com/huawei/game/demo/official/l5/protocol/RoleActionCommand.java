@@ -37,6 +37,10 @@ public final class RoleActionCommand {
         return builder("CLEAR").targetNodeId(targetNodeId).build();
     }
 
+    public static RoleActionCommand process(String targetNodeId) {
+        return builder("PROCESS").targetNodeId(targetNodeId).build();
+    }
+
     public static RoleActionCommand verifyGate(String targetNodeId) {
         return builder("VERIFY_GATE").targetNodeId(targetNodeId).build();
     }

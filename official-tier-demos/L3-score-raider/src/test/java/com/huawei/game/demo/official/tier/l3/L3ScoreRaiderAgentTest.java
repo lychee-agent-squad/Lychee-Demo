@@ -518,6 +518,45 @@ class L3ScoreRaiderAgentTest {
         assertThat(firstAction(second).getString("targetNodeId")).isEqualTo("S11");
     }
 
+    @Test
+    void infersGateAndDestinationFromNodeMetadataWhenMapNodeIdsChange() {
+        L3ScoreRaiderAgent agent = new L3ScoreRaiderAgent(1, L3StrategyConfig.defaultConfig());
+        agent.onStart(JSON.parseObject("""
+                {
+                  "map": {
+                    "edges": [
+                      {"fromNode": "START_A", "toNode": "CROSS_A", "distance": 10, "bidirectional": true},
+                      {"fromNode": "CROSS_A", "toNode": "GATE_A", "distance": 10, "bidirectional": true},
+                      {"fromNode": "GATE_A", "toNode": "FINISH_A", "distance": 10, "bidirectional": true}
+                    ]
+                  }
+                }
+                """));
+
+        JSONObject root = JSON.parseObject(agent.onInquire(JSON.parseObject("""
+                {
+                  "matchId": "m-dynamic-map",
+                  "round": 20,
+                  "players": [
+                    {
+                      "playerId": 1,
+                      "camp": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "GATE_A",
+                      "goodFruit": 3
+                    }
+                  ],
+                  "nodes": [
+                    {"nodeId": "GATE_A", "nodeType": "GATE"},
+                    {"nodeId": "FINISH_A", "terminal": true}
+                  ]
+                }
+                """)));
+
+        assertThat(firstAction(root).getString("action")).isEqualTo("VERIFY_GATE");
+        assertThat(firstAction(root).getString("targetNodeId")).isEqualTo("GATE_A");
+    }
+
     private static JSONObject firstAction(JSONObject root) {
         return root.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
     }

@@ -1,0 +1,541 @@
+{
+  "version": "all-purpose-winrate-v4-water-tempo-counter",
+  "profile": "winrate",
+  "strength": 100,
+  "objective": {
+    "winRate": 1.0,
+    "finalScore": 0.75,
+    "deliveryRate": 1.0,
+    "ruleCoverage": 0.2
+  },
+  "modules": {
+    "task": true,
+    "resource": true,
+    "guard": true,
+    "window": true,
+    "squad": true,
+    "rush": true
+  },
+  "routeBiases": {
+    "ROAD#CLEAR": 0,
+    "ROAD#HEAVY_RAIN": 0,
+    "WATER#CLEAR": 0,
+    "WATER#HEAVY_RAIN": 0,
+    "MOUNTAIN#CLEAR": 0,
+    "MOUNTAIN#MOUNTAIN_FOG": 0
+  },
+  "taskBonuses": {
+    "STATION_PROCESS": 10,
+    "PASS_NODE": 9,
+    "CLEAR_OBSTACLE": 8,
+    "PERMIT_PROCESS": 11,
+    "FRESHNESS_CHECK": 22,
+    "DELIVER_FRESHNESS_CHECK": 24,
+    "CLAIM_TASK": 18,
+    "WIN_RESOURCE_WINDOW": 16,
+    "WIN_HORSE_WINDOW": 18,
+    "WIN_DOCK_WINDOW": 14,
+    "RUSH_VERIFY_GATE": 26
+  },
+  "resourceValues": {
+    "FAST_HORSE": 100,
+    "ICE_BOX": 90,
+    "SHORT_HORSE": 80,
+    "PASS_TOKEN": 72,
+    "OFFICIAL_PERMIT": 72,
+    "INTEL": 20,
+    "BOAT_RIGHT": 10
+  },
+  "intentBiases": {
+    "FAST_DELIVERY": 32,
+    "FRESH_DELIVERY": 24,
+    "RESOURCE_CONTROL": 12,
+    "TASK_CAP_PUSH": 20,
+    "BOUNTY_CHASE": 12,
+    "GUARD_PRESSURE": 14,
+    "CONTEST_DOMINANCE": 18,
+    "RUSH_COMEBACK": 36,
+    "LEAD_PROTECT": 42
+  },
+  "thresholds": {
+    "preGateRushSpeedMinDistance": 24,
+    "rushDeliveryClockRound": 160,
+    "rushDeliveryDistanceCost": 16,
+    "rushProtectFreshness": 70,
+    "leadProtectScoreMargin": 30,
+    "rushComebackScoreMargin": 30,
+    "xianGongFreshness": 80,
+    "staggerGateVerifyWithBreakOrder": 1,
+    "forceFinishAfterRound": 390,
+    "minResourceValue": 62,
+    "iceBoxUseFreshness": 88,
+    "finalLegIceBoxUseFreshness": 95,
+    "proactiveGuardTaskLeadThreshold": 60,
+    "taskScoreDeliveryDiscountThreshold": 999,
+    "aggressiveTaskScoreTarget": 150,
+    "taskPressureUntilRound": 385,
+    "taskOpportunityMinValue": 24,
+    "latePalaceSkipTaskScore": 120,
+    "roadTaskRouteBonus": 0,
+    "waterTaskRouteBonus": 10,
+    "waterTaskNodeBonus": 4,
+    "mountainTaskRouteBonus": 0,
+    "branchTaskRouteBonus": 0,
+    "taskInterceptionBonus": 32,
+    "taskInterceptionLeadTolerance": 10,
+    "taskChainContestBonus": 36,
+    "taskChainContestLeadTolerance": 56,
+    "taskChainContestDetourBonus": 20,
+    "taskDetourContestedAdjustment": 30,
+    "taskDetourPressureHighBudget": 14,
+    "taskDetourPressureLowBudget": 12,
+    "taskDetourHighBudget": 10,
+    "taskDetourMediumBudget": 6,
+    "taskDetourLowBudget": 3,
+    "taskDetourAggressiveMinValue": 12,
+    "taskDetourNormalMinValue": 24,
+    "mediumOpponentTaskStopScore": 120,
+    "mediumOpponentTaskStopRound": 300,
+    "mediumOpponentTaskStopFreshness": 84,
+    "mediumOpponentAvoidWaterTaskChain": 1,
+    "mediumOpponentPenalizeWaterRoute": 1,
+    "palaceWindowFuelSkipRound": 360,
+    "opponentRushTacticUsedCount": 1,
+    "opponentChampionTaskScore": 60,
+    "opponentChampionGuardPoint": 2,
+    "opponentAdvancedTaskScore": 60,
+    "opponentAdvancedGuardPoint": 3,
+    "opponentWaterTaskRacerTaskScore": 25,
+    "opponentWaterTaskRacerWaterRounds": 1,
+    "opponentTaskRacerTaskScore": 30,
+    "opponentPassiveNameTaskRacerTaskScore": 35,
+    "opponentCombatGuardPoint": 3,
+    "opponentSquadAvailableBaseline": 8,
+    "opponentSquadUsedCount": 1,
+    "opponentResourceInventoryCount": 1,
+    "opponentPassiveTaskScoreMax": 0,
+    "opponentPassiveResourceInventoryMax": 0,
+    "opponentPassiveSquadUsedMax": 0,
+    "championWaterTaskChainTargetScore": 150,
+    "championWaterTaskChainDetourBudget": 45,
+    "championWaterTaskChainMinScore": 25,
+    "championWaterTaskChainExpireSlack": 24,
+    "championWaterTempoSkipTaskMaxScore": 0,
+    "championWaterTempoLockRounds": 30,
+    "taskGuardThreatDistance": 28,
+    "breakGuardMaxGoodFruit": 2,
+    "forcedPassMinRound": 120,
+    "forcedPassMinFreshness": 78,
+    "obstacleForcedPassMinRound": 999,
+    "obstacleForcedPassMinFreshness": 101,
+    "bountyDetourMinRewardScore": 18,
+    "bountyDetourBudget": 6,
+    "squadClearMinAvailable": 2,
+    "squadWeakenMinAvailable": 2,
+    "squadReinforceMinAvailable": 2,
+    "squadReinforceMaxDefense": 4,
+    "squadReinforceThreatDistance": 8,
+    "intelUseMinRound": 999,
+    "intelScoutMaxDistance": 15,
+    "preTaskFuelClaimSlackRound": 8,
+    "postProcessTaskScoreCap": 120,
+    "postProcessTaskDetourBudget": 34,
+    "postProcessMinTaskScore": 25,
+    "remoteResourceMinValue": 70,
+    "resourceDetourHighValue": 90,
+    "resourceDetourHighBudget": 6,
+    "resourceDetourMediumValue": 70,
+    "resourceDetourMediumBudget": 4
+  },
+  "contestCards": {
+    "GATE": ["BING_ZHENG", "XIAN_GONG", "BING_ZHENG"],
+    "RESOURCE": ["YAN_DIE", "QIANG_XING", "BING_ZHENG"],
+    "TASK": ["XIAN_GONG", "BING_ZHENG", "YAN_DIE"],
+    "PASS": ["BING_ZHENG", "YAN_DIE", "QIANG_XING"],
+    "DOCK": ["QIANG_XING", "YAN_DIE", "BING_ZHENG"]
+  },
+  "opponentProfileHints": {
+    "PASSIVE_FINISHER": [],
+    "RESOURCE_ROUTE": [],
+    "TASK_RACER": [],
+    "WATER_TASK_RACER": [],
+    "COMBAT_CONTROLLER": [],
+    "ADVANCED_FULL_RULES": [],
+    "CHAMPION": []
+  },
+  "profileBehaviors": {
+    "taskRacePressure": ["TASK_RACER", "ADVANCED_FULL_RULES", "CHAMPION"],
+    "avoidRemoteWaterTaskChain": ["TASK_RACER", "WATER_TASK_RACER", "COMBAT_CONTROLLER"],
+    "penalizeWaterRoute": ["TASK_RACER", "WATER_TASK_RACER", "COMBAT_CONTROLLER"],
+    "protectTempoInsteadOfCurrentTask": ["TASK_RACER", "WATER_TASK_RACER", "COMBAT_CONTROLLER"],
+    "conserveDockWindowSpend": ["PASSIVE_FINISHER", "RESOURCE_ROUTE"],
+    "counterMirroredWindow": ["COMBAT_CONTROLLER", "WATER_TASK_RACER", "ADVANCED_FULL_RULES", "CHAMPION"],
+    "waterTempoProtection": ["ADVANCED_FULL_RULES", "CHAMPION"],
+    "championWaterTaskChain": ["ADVANCED_FULL_RULES", "CHAMPION"]
+  },
+  "opponentProfileThresholds": {
+    "WATER_TASK_RACER": {
+      "roadTaskRouteBonus": 48,
+      "waterTaskRouteBonus": -24,
+      "waterTaskNodeBonus": -8,
+      "mountainTaskRouteBonus": -12,
+      "taskChainContestLeadTolerance": 0,
+      "championWaterTaskChainTargetScore": 999,
+      "championWaterTaskChainDetourBudget": 0,
+      "championWaterTaskChainExpireSlack": 0,
+      "championWaterTempoSkipTaskMaxScore": 0,
+      "championWaterTempoLockRounds": 0,
+      "breakGuardMaxGoodFruit": 3
+    },
+    "COMBAT_CONTROLLER": {
+      "roadTaskRouteBonus": 42,
+      "waterTaskRouteBonus": -8,
+      "waterTaskNodeBonus": 0,
+      "mountainTaskRouteBonus": 36
+    },
+    "ADVANCED_FULL_RULES": {
+      "roadTaskRouteBonus": 50,
+      "waterTaskRouteBonus": -22,
+      "waterTaskNodeBonus": -8,
+      "mountainTaskRouteBonus": 58,
+      "championWaterTaskChainDetourBudget": 45
+    },
+    "CHAMPION": {
+      "roadTaskRouteBonus": 64,
+      "waterTaskRouteBonus": -36,
+      "waterTaskNodeBonus": -12,
+      "mountainTaskRouteBonus": 70,
+      "championWaterTaskChainDetourBudget": 35
+    }
+  },
+  "opponentProfileIntentBiases": {
+    "WATER_TASK_RACER": {
+      "FAST_DELIVERY": 42,
+      "FRESH_DELIVERY": 30,
+      "RESOURCE_CONTROL": 10,
+      "TASK_CAP_PUSH": 36,
+      "BOUNTY_CHASE": 4,
+      "GUARD_PRESSURE": 10,
+      "CONTEST_DOMINANCE": 18,
+      "RUSH_COMEBACK": 42,
+      "LEAD_PROTECT": 48
+    },
+    "TASK_RACER": {
+      "FAST_DELIVERY": 26,
+      "FRESH_DELIVERY": 24,
+      "RESOURCE_CONTROL": 14,
+      "TASK_CAP_PUSH": 50,
+      "BOUNTY_CHASE": 4,
+      "GUARD_PRESSURE": 4,
+      "CONTEST_DOMINANCE": 12,
+      "RUSH_COMEBACK": 32,
+      "LEAD_PROTECT": 24
+    }
+  },
+  "opponentProfileRouteBiases": {
+    "WATER_TASK_RACER": {
+      "ROAD#CLEAR": 14,
+      "ROAD#HEAVY_RAIN": 8,
+      "WATER#CLEAR": -22,
+      "WATER#HEAVY_RAIN": -34,
+      "MOUNTAIN#CLEAR": -18,
+      "MOUNTAIN#MOUNTAIN_FOG": -30
+    },
+    "TASK_RACER": {
+      "ROAD#CLEAR": 12,
+      "ROAD#HEAVY_RAIN": 6,
+      "WATER#CLEAR": -18,
+      "WATER#HEAVY_RAIN": -30,
+      "MOUNTAIN#CLEAR": -18,
+      "MOUNTAIN#MOUNTAIN_FOG": -30
+    }
+  },
+  "opponentProfileResourceValues": {
+    "WATER_TASK_RACER": {
+      "FAST_HORSE": 100,
+      "ICE_BOX": 90,
+      "SHORT_HORSE": 80,
+      "PASS_TOKEN": 20,
+      "OFFICIAL_PERMIT": 20,
+      "INTEL": 0,
+      "BOAT_RIGHT": 0
+    }
+  },
+  "opponentProfileTaskBonuses": {
+    "WATER_TASK_RACER": {
+      "STATION_PROCESS": 34,
+      "PASS_NODE": 30,
+      "PERMIT_PROCESS": 18,
+      "FRESHNESS_CHECK": 22,
+      "DELIVER_FRESHNESS_CHECK": 22,
+      "CLAIM_TASK": 0,
+      "CLEAR_OBSTACLE": 2,
+      "WIN_RESOURCE_WINDOW": 8,
+      "WIN_HORSE_WINDOW": 8,
+      "WIN_DOCK_WINDOW": 10,
+      "RUSH_VERIFY_GATE": 18
+    },
+    "TASK_RACER": {
+      "STATION_PROCESS": 32,
+      "PASS_NODE": 28,
+      "PERMIT_PROCESS": 18,
+      "FRESHNESS_CHECK": 16,
+      "DELIVER_FRESHNESS_CHECK": 16,
+      "CLAIM_TASK": 0,
+      "CLEAR_OBSTACLE": 0,
+      "WIN_RESOURCE_WINDOW": 8,
+      "WIN_HORSE_WINDOW": 8,
+      "WIN_DOCK_WINDOW": 0,
+      "RUSH_VERIFY_GATE": 18
+    },
+    "COMBAT_CONTROLLER": {
+      "STATION_PROCESS": 24,
+      "PASS_NODE": 22,
+      "PERMIT_PROCESS": 16,
+      "CLAIM_TASK": 4,
+      "CLEAR_OBSTACLE": 4,
+      "WIN_DOCK_WINDOW": 4
+    }
+  },
+  "profiles": {
+    "idle-connection": {
+      "strength": 0,
+      "modules": {
+        "resource": false,
+        "task": false,
+        "guard": false,
+        "window": false,
+        "squad": false,
+        "rush": false
+      },
+      "thresholds": {
+        "forceFinishAfterRound": 999,
+        "minResourceValue": 999,
+        "remoteResourceMinValue": 999
+      },
+      "intentBiases": {
+        "FAST_DELIVERY": 0,
+        "FRESH_DELIVERY": 0,
+        "RESOURCE_CONTROL": 0,
+        "TASK_CAP_PUSH": 0,
+        "BOUNTY_CHASE": 0,
+        "GUARD_PRESSURE": 0,
+        "CONTEST_DOMINANCE": 0,
+        "RUSH_COMEBACK": 0,
+        "LEAD_PROTECT": 0
+      }
+    },
+    "baseline-delivery": {
+      "strength": 20,
+      "modules": {
+        "resource": false,
+        "task": false,
+        "guard": false,
+        "window": false,
+        "squad": false,
+        "rush": false
+      },
+      "thresholds": {
+        "forceFinishAfterRound": 0,
+        "minResourceValue": 999,
+        "remoteResourceMinValue": 999,
+        "fallbackProcessStations": 0,
+        "remoteTaskDetourEnabled": 0
+      },
+      "intentBiases": {
+        "FAST_DELIVERY": 45,
+        "FRESH_DELIVERY": 12,
+        "RESOURCE_CONTROL": 0,
+        "TASK_CAP_PUSH": 0,
+        "BOUNTY_CHASE": 0,
+        "GUARD_PRESSURE": 0,
+        "CONTEST_DOMINANCE": 0,
+        "RUSH_COMEBACK": 0,
+        "LEAD_PROTECT": 55
+      }
+    },
+    "resource-runner": {
+      "strength": 41,
+      "modules": {
+        "resource": true,
+        "task": true,
+        "guard": false,
+        "window": false,
+        "squad": false,
+        "rush": false
+      },
+      "thresholds": {
+        "minResourceValue": 70,
+        "forceFinishAfterRound": 430,
+        "remoteResourceMinValue": 70,
+        "resourceDetourHighBudget": 5,
+        "resourceDetourMediumBudget": 3,
+        "fallbackProcessStations": 0,
+        "currentResourceBeforeTask": 1,
+        "remoteTaskDetourEnabled": 0,
+        "postProcessTaskScoreCap": 0
+      },
+      "intentBiases": {
+        "FAST_DELIVERY": 28,
+        "FRESH_DELIVERY": 28,
+        "RESOURCE_CONTROL": 34,
+        "TASK_CAP_PUSH": 10,
+        "BOUNTY_CHASE": 0,
+        "GUARD_PRESSURE": 0,
+        "CONTEST_DOMINANCE": 0,
+        "RUSH_COMEBACK": 0,
+        "LEAD_PROTECT": 35
+      }
+    },
+    "task-racer": {
+      "strength": 55,
+      "modules": {
+        "resource": true,
+        "task": true,
+        "guard": false,
+        "window": true,
+        "squad": false,
+        "rush": false
+      },
+      "thresholds": {
+        "aggressiveTaskScoreTarget": 60,
+        "postProcessTaskScoreCap": 60,
+        "postProcessTaskDetourBudget": 30,
+        "minResourceValue": 65,
+        "taskChainContestDetourBonus": 12,
+        "xianGongFreshness": 90
+      },
+      "intentBiases": {
+        "FAST_DELIVERY": 20,
+        "FRESH_DELIVERY": 24,
+        "RESOURCE_CONTROL": 20,
+        "TASK_CAP_PUSH": 48,
+        "BOUNTY_CHASE": 4,
+        "GUARD_PRESSURE": 0,
+        "CONTEST_DOMINANCE": 10,
+        "RUSH_COMEBACK": 0,
+        "LEAD_PROTECT": 25
+      },
+      "profileBehaviors": {
+        "counterMirroredWindow": []
+      }
+    },
+    "contest-controller": {
+      "strength": 75,
+      "modules": {
+        "resource": true,
+        "task": true,
+        "guard": true,
+        "window": true,
+        "squad": true,
+        "rush": false
+      },
+      "thresholds": {
+        "proactiveGuardTaskLeadThreshold": 35,
+        "taskGuardThreatDistance": 30,
+        "taskInterceptionBonus": 28,
+        "bountyDetourBudget": 8,
+        "bountyDetourMinRewardScore": 15,
+        "squadWeakenMinAvailable": 3,
+        "squadReinforceMaxDefense": 5,
+        "xianGongFreshness": 86
+      },
+      "intentBiases": {
+        "FAST_DELIVERY": 18,
+        "FRESH_DELIVERY": 22,
+        "RESOURCE_CONTROL": 18,
+        "TASK_CAP_PUSH": 30,
+        "BOUNTY_CHASE": 28,
+        "GUARD_PRESSURE": 38,
+        "CONTEST_DOMINANCE": 16,
+        "RUSH_COMEBACK": 5,
+        "LEAD_PROTECT": 26
+      }
+    },
+    "full-rules-runner": {
+      "strength": 90,
+      "modules": {
+        "resource": true,
+        "task": true,
+        "guard": true,
+        "window": true,
+        "squad": true,
+        "rush": true
+      },
+      "thresholds": {
+        "aggressiveTaskScoreTarget": 120,
+        "taskPressureUntilRound": 430,
+        "waterTaskRouteBonus": 12,
+        "taskInterceptionBonus": 30,
+        "championWaterTaskChainDetourBudget": 80,
+        "championWaterTempoLockRounds": 60,
+        "rushDeliveryClockRound": 220,
+        "rushDeliveryDistanceCost": 24,
+        "rushProtectFreshness": 65,
+        "xianGongFreshness": 84
+      },
+      "intentBiases": {
+        "FAST_DELIVERY": 18,
+        "FRESH_DELIVERY": 22,
+        "RESOURCE_CONTROL": 22,
+        "TASK_CAP_PUSH": 35,
+        "BOUNTY_CHASE": 24,
+        "GUARD_PRESSURE": 30,
+        "CONTEST_DOMINANCE": 14,
+        "RUSH_COMEBACK": 38,
+        "LEAD_PROTECT": 28
+      }
+    },
+    "advanced-full-rules": {
+      "strength": 95,
+      "modules": {
+        "resource": true,
+        "task": true,
+        "guard": true,
+        "window": true,
+        "squad": true,
+        "rush": true
+      },
+      "thresholds": {
+        "championWaterTaskChainDetourBudget": 100,
+        "championWaterTempoLockRounds": 75,
+        "rushDeliveryClockRound": 200,
+        "rushDeliveryDistanceCost": 22,
+        "rushProtectFreshness": 68
+      },
+      "intentBiases": {
+        "FAST_DELIVERY": 20,
+        "FRESH_DELIVERY": 24,
+        "RESOURCE_CONTROL": 24,
+        "TASK_CAP_PUSH": 42,
+        "BOUNTY_CHASE": 30,
+        "GUARD_PRESSURE": 34,
+        "CONTEST_DOMINANCE": 16,
+        "RUSH_COMEBACK": 42,
+        "LEAD_PROTECT": 30
+      }
+    },
+    "l0": {
+      "extends": "idle-connection"
+    },
+    "l1": {
+      "extends": "baseline-delivery"
+    },
+    "l2": {
+      "extends": "resource-runner"
+    },
+    "l3": {
+      "extends": "task-racer"
+    },
+    "l4": {
+      "extends": "contest-controller"
+    },
+    "l5": {
+      "extends": "full-rules-runner"
+    },
+    "l6": {
+      "extends": "advanced-full-rules"
+    }
+  },
+  "breakOrderContestTypes": ["GATE"]
+}

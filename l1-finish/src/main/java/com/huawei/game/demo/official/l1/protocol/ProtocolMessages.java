@@ -18,9 +18,11 @@ public final class ProtocolMessages {
         return envelope("registration", data);
     }
 
-    public static String ready(int playerId) {
+    public static String ready(int playerId, String matchId, int round) {
         JSONObject data = new JSONObject();
         data.put("playerId", playerId);
+        data.put("matchId", matchId);
+        data.put("round", round);
         return envelope("ready", data);
     }
 

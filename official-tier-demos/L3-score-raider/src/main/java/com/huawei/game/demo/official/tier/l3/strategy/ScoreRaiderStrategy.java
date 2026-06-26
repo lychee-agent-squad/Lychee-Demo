@@ -8,7 +8,6 @@ import com.huawei.game.demo.official.tier.l3.world.WorldState;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.Set;
 
 public final class ScoreRaiderStrategy {
     private static final double ICE_BOX_FRESHNESS_THRESHOLD = 84.0D;
@@ -19,7 +18,6 @@ public final class ScoreRaiderStrategy {
     private static final int FIRST_DOCK_CONTENTION_PENALTY = 30;
     private static final int BACKTRACK_NODE_PENALTY = 300;
     private static final String FIRST_DOCK_CONTEST_NODE_ID = "S04";
-    private static final Set<String> KNOWN_PROCESS_STATIONS = Set.of("S02", "S04", "S05", "S11", "S13");
 
     private final L3StrategyConfig config;
     private int guardAttempts;
@@ -227,8 +225,7 @@ public final class ScoreRaiderStrategy {
 
     private boolean requiresProcessBeforeLeaving(WorldState world, PlayerState self, NodeState currentNode) {
         if (!currentNode.requiresProcess()
-                && !world.requiresProcess(self.currentNodeId())
-                && !KNOWN_PROCESS_STATIONS.contains(self.currentNodeId())) {
+                && !world.requiresProcess(self.currentNodeId())) {
             return false;
         }
         if (world.targetGateNodeId().equals(self.currentNodeId()) || world.destinationNodeId().equals(self.currentNodeId())) {
@@ -255,7 +252,7 @@ public final class ScoreRaiderStrategy {
     }
 
     private boolean canSetGuard(WorldState world, PlayerState self) {
-        if (!config.keyGuardNodes().contains(self.currentNodeId())) {
+        if (self.currentNodeId() == null || self.currentNodeId().isBlank()) {
             return false;
         }
         if (guardAttempts >= config.maxGuardAttempts()) {
@@ -267,7 +264,21 @@ public final class ScoreRaiderStrategy {
         if (world.node(self.currentNodeId()).guard().active()) {
             return false;
         }
+        if (!isConfiguredGuardNode(self.currentNodeId()) && !isDynamicRouteChokePoint(world, self.currentNodeId())) {
+            return false;
+        }
         return world.opponents().stream().anyMatch(opponent -> routeStillContains(world, opponent, self.currentNodeId()));
+    }
+
+    private boolean isConfiguredGuardNode(String nodeId) {
+        return config.keyGuardNodes().contains(nodeId);
+    }
+
+    private boolean isDynamicRouteChokePoint(WorldState world, String nodeId) {
+        if (nodeId.equals(world.targetGateNodeId()) || nodeId.equals(world.destinationNodeId())) {
+            return false;
+        }
+        return world.opponents().stream().anyMatch(opponent -> routeStillContains(world, opponent, nodeId));
     }
 
     private boolean routeStillContains(WorldState world, PlayerState opponent, String nodeId) {

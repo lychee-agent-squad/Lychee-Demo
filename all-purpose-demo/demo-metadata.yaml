@@ -1,0 +1,59 @@
+demoId: all-purpose-demo
+displayName: 全能型 Demo
+persona: 可调参胜率型综合选手，覆盖主线交付、资源、任务、设卡、窗口、小分队和 Rush
+
+focusRules:
+  - DELIVER
+  - PROCESS
+  - CLAIM_RESOURCE
+  - USE_RESOURCE
+  - CLAIM_TASK
+  - SET_GUARD
+  - BREAK_GUARD
+  - FORCED_PASS
+  - WINDOW_CARD
+  - SQUAD_SCOUT
+  - SQUAD_CLEAR
+  - RUSH_SPEED
+  - RUSH_PROTECT
+
+artifactId: all-purpose-demo-java-client
+mainClass: com.huawei.game.demo.official.allpurpose.AllPurposeClientApplication
+runCommand: ./start.sh 10042 127.0.0.1 30000
+
+defaultPlayerId: 10042
+defaultPlayerName: all-purpose-demo
+
+config:
+  defaultProfile: winrate
+  defaultStrength: 100
+  resource: src/main/resources/strategy/all-purpose-winrate.json
+  env:
+    - ALL_PURPOSE_PROFILE
+    - ALL_PURPOSE_STRENGTH
+    - ALL_PURPOSE_CONFIG
+
+fallback:
+  maxNoProgressRounds: 40
+  afterFocusFailed: RETURN_TO_DELIVERY
+
+recommendedOpponents:
+  - L5-leaderboard-champion
+  - l6-champion-planner
+  - D20-grandmaster-hybrid
+  - D22-guard-counter
+  - D23-obstacle-counter
+  - D26-minimum-progress
+
+expectedEvents:
+  - DELIVER_SUCCESS
+  - TASK_COMPLETE
+  - RESOURCE_CLAIM_SUCCESS
+  - WINDOW_CONTEST_START
+  - GUARD_SET
+  - RUSH_TACTIC_USE
+
+mustFinish: true
+knownLimitations:
+  - 第一版仍以强启发式策略为种子，模块边界通过配置门控先落地
+  - 自动调参和批量对战评估器属于后续阶段

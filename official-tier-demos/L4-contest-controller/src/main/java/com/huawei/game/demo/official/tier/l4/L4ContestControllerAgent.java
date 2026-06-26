@@ -22,25 +22,6 @@ import java.util.Optional;
 import java.util.Set;
 
 public final class L4ContestControllerAgent implements DemoAgent {
-    private static final String DEFAULT_TARGET_GATE_NODE_ID = "S14";
-    private static final String DEFAULT_DESTINATION_NODE_ID = "S15";
-    private static final String EVENT_ACTION_REJECTED = "ACTION_REJECTED";
-    private static final String EVENT_GUARD_BREAK = "GUARD_BREAK";
-    private static final String EVENT_FORCED_PASS = "FORCED_PASS";
-    private static final String EVENT_NODE_ENTER = "NODE_ENTER";
-    private static final String EVENT_PROCESS_COMPLETE = "PROCESS_COMPLETE";
-    private static final String EVENT_RESOURCE_CLAIM = "RESOURCE_CLAIM";
-    private static final String EVENT_RESOURCE_USE = "RESOURCE_USE";
-    private static final String ERROR_MOVE_BLOCKED_BY_GUARD = "MOVE_BLOCKED_BY_GUARD";
-    private static final String ERROR_PROCESS_REQUIRED = "PROCESS_REQUIRED";
-    private static final String INFERRED_ENEMY_CAMP = "INFERRED_ENEMY";
-    private static final String ACTION_MOVE = "MOVE";
-    private static final String RESOURCE_FAST_HORSE = "FAST_HORSE";
-    private static final String RESOURCE_SHORT_HORSE = "SHORT_HORSE";
-    private static final String EFFECT_MOVE_MULTIPLIER = "MOVE_MULTIPLIER";
-    private static final String RESOURCE_RUSH_SPEED = "RUSH_SPEED";
-    private static final int INFERRED_GUARD_DEFENSE = 1;
-
     private final int playerId;
     private final ContestControllerStrategy strategy;
     private final Set<String> addedEdges = new HashSet<>();
@@ -50,6 +31,8 @@ public final class L4ContestControllerAgent implements DemoAgent {
     private final Map<String, Integer> knownResourceInventory = new HashMap<>();
     private String lastMoveTargetNodeId;
     private MapGraph graph = new MapGraph();
+    private String knownGateNodeId;
+    private String knownDestinationNodeId;
 
     public L4ContestControllerAgent(int playerId, L4StrategyConfig config) {
         this.playerId = playerId;
@@ -65,7 +48,10 @@ public final class L4ContestControllerAgent implements DemoAgent {
         inferredEnemyGuardNodes.clear();
         knownResourceInventory.clear();
         lastMoveTargetNodeId = null;
+        knownGateNodeId = null;
+        knownDestinationNodeId = null;
         addEdges(edgesFrom(startData));
+        rememberMapRoles(toNodeStates(nodesFrom(startData)));
     }
 
     @Override
@@ -90,6 +76,8 @@ public final class L4ContestControllerAgent implements DemoAgent {
     private WorldState toWorldState(JSONObject inquireData) {
         Optional<PlayerState> self = Optional.empty();
         List<PlayerState> opponents = new ArrayList<>();
+        Map<String, NodeState> nodes = toNodeStates(inquireData.getJSONArray("nodes"));
+        rememberMapRoles(nodes);
         JSONArray players = inquireData.getJSONArray("players");
         if (players != null) {
             for (int i = 0; i < players.size(); i++) {
@@ -105,10 +93,14 @@ public final class L4ContestControllerAgent implements DemoAgent {
         return WorldState.builder()
                 .matchId(inquireData.getString("matchId"))
                 .round(inquireData.getIntValue("round"))
-                .targetGateNodeId(textOrDefault(inquireData, "targetGateNodeId", DEFAULT_TARGET_GATE_NODE_ID))
-                .destinationNodeId(textOrDefault(inquireData, "destinationNodeId", DEFAULT_DESTINATION_NODE_ID))
+                .targetGateNodeId(configuredOrInferred(
+                        inquireData.getString("targetGateNodeId"),
+                        inferGateNodeId(nodes).orElse(configuredOrInferred(knownGateNodeId, "S14"))))
+                .destinationNodeId(configuredOrInferred(
+                        inquireData.getString("destinationNodeId"),
+                        inferDestinationNodeId(nodes).orElse(configuredOrInferred(knownDestinationNodeId, "S15"))))
                 .graph(graph)
-                .nodes(toNodeStates(inquireData.getJSONArray("nodes")))
+                .nodes(nodes)
                 .self(self.orElse(null))
                 .opponents(opponents)
                 .tasks(toTaskStates(inquireData.getJSONArray("tasks")))
@@ -150,18 +142,50 @@ public final class L4ContestControllerAgent implements DemoAgent {
                 continue;
             }
             NodeState.Builder builder = NodeState.builder(nodeId)
+                    .nodeType(node.getString("nodeType"))
+                    .processType(node.getString("processType"))
+                    .terminal(node.getBooleanValue("terminal") || node.getBooleanValue("isTerminal"))
+                    .start(node.getBooleanValue("start") || node.getBooleanValue("isStart"))
                     .hasObstacle(node.getBooleanValue("hasObstacle") || node.getBooleanValue("blocked"))
                     .processRound(node.getIntValue("processRound"))
                     .resourceStock(toResourceCounts(node.getJSONObject("resourceStock")));
             Optional<GuardState> parsedGuard = parseGuard(node.getJSONObject("guard"));
             if (parsedGuard.isPresent()) {
-                builder.guard(parsedGuard.orElseThrow());
+                builder.guard(parsedGuard.get());
             } else if (inferredEnemyGuardNodes.contains(nodeId)) {
-                builder.guard(GuardState.enemy(INFERRED_ENEMY_CAMP, INFERRED_GUARD_DEFENSE));
+                builder.guard(GuardState.enemy("INFERRED_ENEMY", 1));
             }
             states.put(nodeId, builder.build());
         }
         return states;
+    }
+
+    private void rememberMapRoles(Map<String, NodeState> nodes) {
+        inferGateNodeId(nodes).ifPresent(nodeId -> knownGateNodeId = nodeId);
+        inferDestinationNodeId(nodes).ifPresent(nodeId -> knownDestinationNodeId = nodeId);
+    }
+
+    private Optional<String> inferGateNodeId(Map<String, NodeState> nodes) {
+        return nodes.values().stream()
+                .filter(NodeState::isGateCandidate)
+                .map(NodeState::nodeId)
+                .sorted()
+                .findFirst();
+    }
+
+    private Optional<String> inferDestinationNodeId(Map<String, NodeState> nodes) {
+        return nodes.values().stream()
+                .filter(NodeState::isDestinationCandidate)
+                .map(NodeState::nodeId)
+                .sorted()
+                .findFirst();
+    }
+
+    private String configuredOrInferred(String configured, String inferred) {
+        if (configured != null && !configured.isBlank()) {
+            return configured;
+        }
+        return inferred;
     }
 
     private List<TaskState> toTaskStates(JSONArray tasks) {
@@ -217,10 +241,10 @@ public final class L4ContestControllerAgent implements DemoAgent {
             }
             String type = firstText(buff, "resourceType", "type").orElse("");
             String effect = buff.getString("effectType");
-            if (RESOURCE_FAST_HORSE.equals(type)
-                    || RESOURCE_SHORT_HORSE.equals(type)
-                    || EFFECT_MOVE_MULTIPLIER.equals(effect)
-                    || RESOURCE_RUSH_SPEED.equals(type)) {
+            if ("FAST_HORSE".equals(type)
+                    || "SHORT_HORSE".equals(type)
+                    || "MOVE_MULTIPLIER".equals(effect)
+                    || "RUSH_SPEED".equals(type)) {
                 return true;
             }
         }
@@ -233,7 +257,7 @@ public final class L4ContestControllerAgent implements DemoAgent {
         }
         for (int i = 0; i < events.size(); i++) {
             JSONObject event = events.getJSONObject(i);
-            if (event == null || !EVENT_PROCESS_COMPLETE.equals(event.getString("type"))) {
+            if (event == null || !"PROCESS_COMPLETE".equals(event.getString("type"))) {
                 continue;
             }
             JSONObject payload = event.getJSONObject("payload");
@@ -253,7 +277,7 @@ public final class L4ContestControllerAgent implements DemoAgent {
         }
         for (int i = 0; i < events.size(); i++) {
             JSONObject event = events.getJSONObject(i);
-            if (event == null || !EVENT_ACTION_REJECTED.equals(event.getString("type"))) {
+            if (event == null || !"ACTION_REJECTED".equals(event.getString("type"))) {
                 if (event == null || event.getString("errorCode") == null) {
                     continue;
                 }
@@ -262,8 +286,8 @@ public final class L4ContestControllerAgent implements DemoAgent {
             if (payload == null || payload.getIntValue("playerId") != playerId) {
                 continue;
             }
-            if (ERROR_PROCESS_REQUIRED.equals(payload.getString("errorCode"))) {
-                processRequiredNodes.add(currentNodeId.orElseThrow());
+            if ("PROCESS_REQUIRED".equals(payload.getString("errorCode"))) {
+                processRequiredNodes.add(currentNodeId.get());
             }
         }
     }
@@ -314,9 +338,9 @@ public final class L4ContestControllerAgent implements DemoAgent {
             if (resourceType == null || resourceType.isBlank()) {
                 continue;
             }
-            if (EVENT_RESOURCE_CLAIM.equals(type)) {
+            if ("RESOURCE_CLAIM".equals(type)) {
                 knownResourceInventory.merge(resourceType, 1, Integer::sum);
-            } else if (EVENT_RESOURCE_USE.equals(type)) {
+            } else if ("RESOURCE_USE".equals(type)) {
                 knownResourceInventory.computeIfPresent(resourceType, (key, count) -> count > 1 ? count - 1 : null);
             }
         }
@@ -335,7 +359,7 @@ public final class L4ContestControllerAgent implements DemoAgent {
             if (payload == null || payload.getIntValue("playerId") != playerId) {
                 continue;
             }
-            if (!ERROR_MOVE_BLOCKED_BY_GUARD.equals(payload.getString("errorCode"))) {
+            if (!"MOVE_BLOCKED_BY_GUARD".equals(payload.getString("errorCode"))) {
                 continue;
             }
             firstText(payload, "targetNodeId", "nodeId")
@@ -358,7 +382,7 @@ public final class L4ContestControllerAgent implements DemoAgent {
             if (payload == null || payload.getIntValue("playerId") != playerId) {
                 continue;
             }
-            if (EVENT_GUARD_BREAK.equals(type) || EVENT_FORCED_PASS.equals(type) || EVENT_NODE_ENTER.equals(type)) {
+            if ("GUARD_BREAK".equals(type) || "FORCED_PASS".equals(type) || "NODE_ENTER".equals(type)) {
                 firstText(payload, "targetNodeId", "nodeId").ifPresent(inferredEnemyGuardNodes::remove);
             }
         }
@@ -370,7 +394,7 @@ public final class L4ContestControllerAgent implements DemoAgent {
             return;
         }
         com.huawei.game.demo.official.tier.l4.protocol.RoleActionCommand action = decision.primaryAction();
-        if (ACTION_MOVE.equals(action.getAction()) && action.getTargetNodeId() != null && !action.getTargetNodeId().isBlank()) {
+        if ("MOVE".equals(action.getAction()) && action.getTargetNodeId() != null && !action.getTargetNodeId().isBlank()) {
             lastMoveTargetNodeId = action.getTargetNodeId();
         } else {
             lastMoveTargetNodeId = null;
@@ -390,56 +414,52 @@ public final class L4ContestControllerAgent implements DemoAgent {
             return;
         }
         for (int i = 0; i < edges.size(); i++) {
-            parseEdge(edges.getJSONObject(i)).ifPresent(this::addEdgeIfNew);
+            JSONObject edge = edges.getJSONObject(i);
+            if (edge == null) {
+                continue;
+            }
+            Optional<String> from = firstText(edge, "fromNode", "fromNodeId", "from");
+            Optional<String> to = firstText(edge, "toNode", "toNodeId", "to");
+            if (from.isEmpty() || to.isEmpty()) {
+                continue;
+            }
+            int distance = Math.max(1, edge.getIntValue("distance"));
+            boolean bidirectional = !edge.containsKey("bidirectional") || edge.getBooleanValue("bidirectional");
+            String edgeKey = from.get() + "->" + to.get() + ":" + distance + ":" + bidirectional;
+            if (!addedEdges.add(edgeKey)) {
+                continue;
+            }
+            if (bidirectional) {
+                graph.addBidirectionalEdge(from.get(), to.get(), distance);
+            } else {
+                graph.addDirectedEdge(from.get(), to.get(), distance);
+            }
         }
     }
 
     private JSONArray edgesFrom(JSONObject data) {
         if (data == null) {
-            return new JSONArray();
+            return null;
         }
         JSONObject map = data.getJSONObject("map");
         if (map != null && map.getJSONArray("edges") != null) {
             return map.getJSONArray("edges");
         }
-        JSONArray edges = data.getJSONArray("edges");
-        return edges == null ? new JSONArray() : edges;
+        return data.getJSONArray("edges");
     }
 
-    private Optional<ParsedEdge> parseEdge(JSONObject edge) {
-        if (edge == null) {
-            return Optional.empty();
+    private JSONArray nodesFrom(JSONObject data) {
+        if (data == null) {
+            return null;
         }
-        Optional<String> from = firstText(edge, "fromNode", "fromNodeId", "from");
-        Optional<String> to = firstText(edge, "toNode", "toNodeId", "to");
-        if (from.isEmpty() || to.isEmpty()) {
-            return Optional.empty();
+        JSONObject map = data.getJSONObject("map");
+        if (map != null && map.getJSONArray("nodes") != null) {
+            return map.getJSONArray("nodes");
         }
-        int distance = Math.max(1, edge.getIntValue("distance"));
-        boolean bidirectional = !edge.containsKey("bidirectional") || edge.getBooleanValue("bidirectional");
-        return Optional.of(new ParsedEdge(from.orElseThrow(), to.orElseThrow(), distance, bidirectional));
-    }
-
-    private void addEdgeIfNew(ParsedEdge edge) {
-        if (!addedEdges.add(edge.key())) {
-            return;
-        }
-        if (edge.bidirectional()) {
-            graph.addBidirectionalEdge(edge.fromNodeId(), edge.toNodeId(), edge.distance());
-        } else {
-            graph.addDirectedEdge(edge.fromNodeId(), edge.toNodeId(), edge.distance());
-        }
-    }
-
-    private String textOrDefault(JSONObject object, String key, String defaultValue) {
-        String value = object.getString(key);
-        return value == null ? defaultValue : value;
+        return data.getJSONArray("nodes");
     }
 
     private Optional<String> firstText(JSONObject object, String... keys) {
-        if (object == null) {
-            return Optional.empty();
-        }
         for (String key : keys) {
             String value = object.getString(key);
             if (value != null && !value.isBlank()) {
@@ -447,11 +467,5 @@ public final class L4ContestControllerAgent implements DemoAgent {
             }
         }
         return Optional.empty();
-    }
-
-    private record ParsedEdge(String fromNodeId, String toNodeId, int distance, boolean bidirectional) {
-        private String key() {
-            return fromNodeId + "->" + toNodeId + ":" + distance + ":" + bidirectional;
-        }
     }
 }

@@ -42,6 +42,40 @@ class ScoreRaiderStrategyTest {
     }
 
     @Test
+    void setsGuardOnDynamicRouteChokePointWhenMapNodeIdsChange() {
+        ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
+        MapGraph graph = new MapGraph();
+        graph.addBidirectionalEdge("START_A", "CROSS_A", 10);
+        graph.addBidirectionalEdge("CROSS_A", "GATE_A", 10);
+        graph.addBidirectionalEdge("GATE_A", "FINISH_A", 10);
+        WorldState world = WorldState.builder()
+                .matchId("m-dynamic-guard")
+                .round(12)
+                .targetGateNodeId("GATE_A")
+                .destinationNodeId("FINISH_A")
+                .graph(graph)
+                .nodes(Map.of())
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("CROSS_A")
+                        .goodFruit(3)
+                        .badFruit(1)
+                        .build())
+                .opponents(List.of(PlayerState.builder(2)
+                        .camp("BLUE")
+                        .state("IDLE")
+                        .currentNodeId("START_A")
+                        .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("SET_GUARD");
+        assertThat(action.getTargetNodeId()).isEqualTo("CROSS_A");
+    }
+
+    @Test
     void movesInsteadOfGuardingWhenResourcesAreTooLowOrAttemptsAreExhausted() {
         ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.builder()
                 .maxGuardAttempts(0)
@@ -102,6 +136,27 @@ class ScoreRaiderStrategyTest {
                         .currentNodeId("S11")
                         .nextNodeId("S12")
                         .build()))
+                .build();
+
+        RoleActionCommand action = strategy.decide(world).primaryAction();
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S14");
+    }
+
+    @Test
+    void doesNotForceProcessOnOldMapStationIdWhenRuntimeNodeIsNotProcessStation() {
+        ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
+        WorldState world = baseWorld()
+                .self(PlayerState.builder(1)
+                        .camp("RED")
+                        .state("IDLE")
+                        .currentNodeId("S11")
+                        .goodFruit(4)
+                        .badFruit(1)
+                        .build())
+                .nodes(Map.of(
+                        "S11", NodeState.builder("S11").build()))
                 .build();
 
         RoleActionCommand action = strategy.decide(world).primaryAction();
@@ -890,10 +945,11 @@ class ScoreRaiderStrategyTest {
     }
 
     @Test
-    void processesKnownMandatoryStationEvenWhenMapOmitsProcessRound() {
+    void processesServerReportedMandatoryStationEvenWhenMapOmitsProcessRound() {
         ScoreRaiderStrategy strategy = new ScoreRaiderStrategy(L3StrategyConfig.defaultConfig());
         WorldState world = baseWorld()
                 .nodes(Map.of())
+                .processRequiredNodes(Set.of("S02"))
                 .self(PlayerState.builder(1)
                         .camp("RED")
                         .state("IDLE")

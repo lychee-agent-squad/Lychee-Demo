@@ -28,8 +28,11 @@ public final class L4CompetitivePlannerAgent implements DemoAgent {
 
     private final int playerId;
     private final Set<String> locallyScoutedNodes = new HashSet<>();
+    private final Set<String> processedNodeIds = new HashSet<>();
     private final Map<String, Integer> windowDrawCooldownUntilRound = new HashMap<>();
     private MapGraph graph = new MapGraph();
+    private String pendingProcessNodeId = "";
+    private boolean pendingProcessObserved;
 
     public L4CompetitivePlannerAgent(int playerId) {
         this.playerId = playerId;
@@ -39,7 +42,10 @@ public final class L4CompetitivePlannerAgent implements DemoAgent {
     public void onStart(JSONObject startData) {
         graph = MapGraph.fromStart(startData);
         locallyScoutedNodes.clear();
+        processedNodeIds.clear();
         windowDrawCooldownUntilRound.clear();
+        pendingProcessNodeId = "";
+        pendingProcessObserved = false;
         LOG.info("L4 收到 start，已初始化路线图。playerId={}", playerId);
     }
 
@@ -47,6 +53,7 @@ public final class L4CompetitivePlannerAgent implements DemoAgent {
     public String onInquire(JSONObject inquireData) {
         graph.addEdges(inquireData.getJSONArray("edges"));
         graph.updateBlockedNodes(inquireData.getJSONArray("nodes"));
+        rememberCompletedProcesses(inquireData);
         String matchId = inquireData.getString("matchId");
         int round = inquireData.getIntValue("round");
         observeWindowDraws(inquireData, round);
@@ -80,6 +87,9 @@ public final class L4CompetitivePlannerAgent implements DemoAgent {
         }
 
         String state = playerState.getString("state");
+        String currentNodeId = safeText(playerState.getString("currentNodeId"));
+        rememberObservedProcessProgress(currentNodeId, state);
+
         if ("MOVING".equals(state) && hasText(playerState.getString("nextNodeId"))) {
             return decision(round, playerState, RoleActionCommand.moveTo(playerState.getString("nextNodeId")),
                     "移动中，继续沿服务端下发的 nextNodeId 前进");
@@ -88,7 +98,6 @@ public final class L4CompetitivePlannerAgent implements DemoAgent {
             return decision(round, playerState, RoleActionCommand.waitAction(), "正在处理/争夺/休整中，等待服务端结算");
         }
 
-        String currentNodeId = safeText(playerState.getString("currentNodeId"));
         if (currentNodeId.isBlank()) {
             return decision(round, playerState, RoleActionCommand.waitAction(), "当前位置缺失，保守等待");
         }
@@ -119,12 +128,24 @@ public final class L4CompetitivePlannerAgent implements DemoAgent {
 
         Optional<RoleActionCommand> currentResource = claimCurrentResource(currentNodeId, inquireData, round);
         if (currentResource.isPresent()) {
+            if (shouldYieldSameNodeObject(currentNodeId, inquireData)) {
+                return decision(round, playerState, RoleActionCommand.waitAction(),
+                        "同节点双方同时争抢资源，按 playerId 让拍避免三拍窗口平局循环");
+            }
             return decision(round, playerState, currentResource.get(), "当前位置有高价值公开资源，优先领取");
         }
 
         Optional<RoleActionCommand> currentTask = claimCurrentTask(currentNodeId, inquireData);
         if (currentTask.isPresent()) {
             return decision(round, playerState, currentTask.get(), "当前位置存在低风险活跃任务，优先处理");
+        }
+
+        if (requiresProcess(currentNodeId, inquireData)) {
+            if (shouldYieldSameNodeObject(currentNodeId, inquireData)) {
+                return decision(round, playerState, RoleActionCommand.waitAction(),
+                        "同节点双方同时需要 PROCESS，按 playerId 让拍避免三拍窗口平局循环");
+            }
+            return submitProcess(round, playerState, currentNodeId);
         }
 
         Set<String> weatherPenalties = weatherPenalties(inquireData.getJSONObject("weather"));
@@ -311,6 +332,90 @@ public final class L4CompetitivePlannerAgent implements DemoAgent {
                             moveReason + "，前方有障碍，先推进到清障点");
                 })
                 .orElseGet(() -> decision(round, playerState, RoleActionCommand.waitAction(), waitReason));
+    }
+
+    private RoleActionCommand submitProcess(int round, JSONObject playerState, String currentNodeId) {
+        pendingProcessNodeId = currentNodeId;
+        pendingProcessObserved = false;
+        return decision(round, playerState, RoleActionCommand.process(currentNodeId),
+                "当前节点配置了站点处理，先提交 PROCESS 再离站");
+    }
+
+    private boolean requiresProcess(String currentNodeId, JSONObject inquireData) {
+        if (!hasText(currentNodeId) || processedNodeIds.contains(currentNodeId)) {
+            return false;
+        }
+        Optional<JSONObject> currentNode = nodeById(inquireData.getJSONArray("nodes"), currentNodeId);
+        if (currentNode.isEmpty()) {
+            return false;
+        }
+        JSONObject node = currentNode.get();
+        String processType = node.getString("processType");
+        return hasText(processType) && !"VERIFY".equals(processType) && node.getIntValue("processRound") > 0;
+    }
+
+    private boolean shouldYieldSameNodeObject(String currentNodeId, JSONObject inquireData) {
+        JSONArray players = inquireData.getJSONArray("players");
+        if (players == null) {
+            return false;
+        }
+        for (int i = 0; i < players.size(); i++) {
+            JSONObject player = players.getJSONObject(i);
+            if (player == null || player.getIntValue("playerId") == playerId) {
+                continue;
+            }
+            if (player.getIntValue("playerId") < playerId
+                    && currentNodeId.equals(player.getString("currentNodeId"))
+                    && !player.getBooleanValue("delivered")
+                    && !"MOVING".equals(player.getString("state"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void rememberObservedProcessProgress(String currentNodeId, String state) {
+        if (!hasText(pendingProcessNodeId) || !pendingProcessNodeId.equals(currentNodeId)) {
+            return;
+        }
+        if ("PROCESSING".equals(state)) {
+            pendingProcessObserved = true;
+            return;
+        }
+        if (pendingProcessObserved && !isBusy(state)) {
+            processedNodeIds.add(pendingProcessNodeId);
+            pendingProcessNodeId = "";
+            pendingProcessObserved = false;
+        }
+    }
+
+    private void rememberCompletedProcesses(JSONObject inquireData) {
+        rememberCompletedProcesses(inquireData.getJSONArray("events"));
+        rememberCompletedProcesses(inquireData.getJSONArray("messages"));
+    }
+
+    private void rememberCompletedProcesses(JSONArray events) {
+        if (events == null) {
+            return;
+        }
+        for (int i = 0; i < events.size(); i++) {
+            JSONObject event = events.getJSONObject(i);
+            if (event == null || !"PROCESS_COMPLETE".equals(event.getString("type"))) {
+                continue;
+            }
+            JSONObject payload = event.getJSONObject("payload");
+            if (payload == null || payload.getIntValue("playerId") != playerId) {
+                continue;
+            }
+            String nodeId = firstText(payload, "targetNodeId", "nodeId");
+            if (hasText(nodeId)) {
+                processedNodeIds.add(nodeId);
+                if (nodeId.equals(pendingProcessNodeId)) {
+                    pendingProcessNodeId = "";
+                    pendingProcessObserved = false;
+                }
+            }
+        }
     }
 
     private Optional<RoleActionCommand> usefulResourceUse(JSONObject playerState) {

@@ -34,6 +34,8 @@ public final class L3ScoreRaiderAgent implements DemoAgent {
     private String lastSubmittedAction;
     private String lastClaimTaskId;
     private MapGraph graph = new MapGraph();
+    private String knownGateNodeId;
+    private String knownDestinationNodeId;
 
     public L3ScoreRaiderAgent(int playerId, L3StrategyConfig config) {
         this.playerId = playerId;
@@ -52,7 +54,10 @@ public final class L3ScoreRaiderAgent implements DemoAgent {
         lastMoveTargetNodeId = null;
         lastSubmittedAction = null;
         lastClaimTaskId = null;
+        knownGateNodeId = null;
+        knownDestinationNodeId = null;
         addEdges(edgesFrom(startData));
+        rememberMapRoles(toNodeStates(nodesFrom(startData)));
     }
 
     @Override
@@ -78,6 +83,8 @@ public final class L3ScoreRaiderAgent implements DemoAgent {
     private WorldState toWorldState(JSONObject inquireData) {
         Optional<PlayerState> self = Optional.empty();
         List<PlayerState> opponents = new ArrayList<>();
+        Map<String, NodeState> nodes = toNodeStates(inquireData.getJSONArray("nodes"));
+        rememberMapRoles(nodes);
         JSONArray players = inquireData.getJSONArray("players");
         if (players != null) {
             for (int i = 0; i < players.size(); i++) {
@@ -93,14 +100,14 @@ public final class L3ScoreRaiderAgent implements DemoAgent {
         return WorldState.builder()
                 .matchId(inquireData.getString("matchId"))
                 .round(inquireData.getIntValue("round"))
-                .targetGateNodeId(inquireData.getString("targetGateNodeId") == null
-                        ? "S14"
-                        : inquireData.getString("targetGateNodeId"))
-                .destinationNodeId(inquireData.getString("destinationNodeId") == null
-                        ? "S15"
-                        : inquireData.getString("destinationNodeId"))
+                .targetGateNodeId(configuredOrInferred(
+                        inquireData.getString("targetGateNodeId"),
+                        inferGateNodeId(nodes).orElse(configuredOrInferred(knownGateNodeId, "S14"))))
+                .destinationNodeId(configuredOrInferred(
+                        inquireData.getString("destinationNodeId"),
+                        inferDestinationNodeId(nodes).orElse(configuredOrInferred(knownDestinationNodeId, "S15"))))
                 .graph(graph)
-                .nodes(toNodeStates(inquireData.getJSONArray("nodes")))
+                .nodes(nodes)
                 .self(self.orElse(null))
                 .opponents(opponents)
                 .tasks(toTaskStates(inquireData.getJSONArray("tasks")))
@@ -142,6 +149,10 @@ public final class L3ScoreRaiderAgent implements DemoAgent {
                 continue;
             }
             NodeState.Builder builder = NodeState.builder(nodeId)
+                    .nodeType(node.getString("nodeType"))
+                    .processType(node.getString("processType"))
+                    .terminal(node.getBooleanValue("terminal") || node.getBooleanValue("isTerminal"))
+                    .start(node.getBooleanValue("start") || node.getBooleanValue("isStart"))
                     .hasObstacle(node.getBooleanValue("hasObstacle") || node.getBooleanValue("blocked"))
                     .processRound(node.getIntValue("processRound"))
                     .resourceStock(toResourceCounts(node.getJSONObject("resourceStock")));
@@ -154,6 +165,34 @@ public final class L3ScoreRaiderAgent implements DemoAgent {
             states.put(nodeId, builder.build());
         }
         return states;
+    }
+
+    private void rememberMapRoles(Map<String, NodeState> nodes) {
+        inferGateNodeId(nodes).ifPresent(nodeId -> knownGateNodeId = nodeId);
+        inferDestinationNodeId(nodes).ifPresent(nodeId -> knownDestinationNodeId = nodeId);
+    }
+
+    private Optional<String> inferGateNodeId(Map<String, NodeState> nodes) {
+        return nodes.values().stream()
+                .filter(NodeState::isGateCandidate)
+                .map(NodeState::nodeId)
+                .sorted()
+                .findFirst();
+    }
+
+    private Optional<String> inferDestinationNodeId(Map<String, NodeState> nodes) {
+        return nodes.values().stream()
+                .filter(NodeState::isDestinationCandidate)
+                .map(NodeState::nodeId)
+                .sorted()
+                .findFirst();
+    }
+
+    private String configuredOrInferred(String configured, String inferred) {
+        if (configured != null && !configured.isBlank()) {
+            return configured;
+        }
+        return inferred;
     }
 
     private List<TaskState> toTaskStates(JSONArray tasks) {
@@ -447,6 +486,17 @@ public final class L3ScoreRaiderAgent implements DemoAgent {
             return map.getJSONArray("edges");
         }
         return data.getJSONArray("edges");
+    }
+
+    private JSONArray nodesFrom(JSONObject data) {
+        if (data == null) {
+            return null;
+        }
+        JSONObject map = data.getJSONObject("map");
+        if (map != null && map.getJSONArray("nodes") != null) {
+            return map.getJSONArray("nodes");
+        }
+        return data.getJSONArray("nodes");
     }
 
     private Optional<String> firstText(JSONObject object, String... keys) {
