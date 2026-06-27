@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 780" width="1440" height="780">
+<style>
+text { font-family: 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Microsoft JhengHei', 'SimHei', sans-serif; fill: #2B2F36; }
+.title { font-size: 28px; font-weight: 700; fill: #111111; }
+.subtitle { font-size: 13px; fill: #666666; }
+.section { font-size: 14px; font-weight: 700; fill: #111111; }
+.card-title { font-size: 17px; font-weight: 700; fill: #111111; }
+.card-sub { font-size: 12px; fill: #666666; }
+.small { font-size: 11px; fill: #666666; }
+.lane { font-size: 13px; font-weight: 700; fill: #111111; }
+</style>
+<defs>
+<marker id="arrow-red" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#CE0E2D"/></marker>
+<marker id="arrow-gray" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#667085"/></marker>
+<marker id="arrow-light" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#A7AFBC"/></marker>
+</defs>
+<rect width="1440" height="780" fill="#FFFFFF"/>
+<rect x="36" y="27" width="5" height="34" fill="#CE0E2D"/>
+<text x="56" y="50" class="title">全能型 Demo 架构</text>
+<text x="56" y="74" class="subtitle">白底、灰阶模块、红色主流程：展示从启动配置到动作输出的端到端链路。</text>
+<line x1="36" y1="96" x2="1404" y2="96" stroke="#ECEFF3" stroke-width="1"/>
+<rect x="36" y="122" width="1368" height="214" fill="#F5F6F8"/>
+<text x="56" y="150" class="section">主链路</text>
+<rect x="72" y="178" width="270" height="120" rx="3" ry="3" fill="#FFFFFF" stroke="#D8DDE3" stroke-width="1.2"/>
+<rect x="72" y="178" width="270" height="4" fill="#CE0E2D"/>
+<rect x="90" y="202" width="30" height="30" rx="2" fill="#CE0E2D"/>
+<text x="105" y="222" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">01</text>
+<text x="136" y="212" class="card-title">启动与配置</text>
+<text x="136" y="236" class="card-sub">start.sh / start.bat</text>
+<text x="136" y="255" class="card-sub">运行参数与策略 JSON</text>
+<rect x="392" y="178" width="270" height="120" rx="3" ry="3" fill="#FFFFFF" stroke="#D8DDE3" stroke-width="1.2"/>
+<rect x="392" y="178" width="270" height="4" fill="#CE0E2D"/>
+<rect x="410" y="202" width="30" height="30" rx="2" fill="#CE0E2D"/>
+<text x="425" y="222" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">02</text>
+<text x="456" y="212" class="card-title">通信协议层</text>
+<text x="456" y="236" class="card-sub">Netty TCP 客户端</text>
+<text x="456" y="255" class="card-sub">长度前缀 JSON 与 envelope</text>
+<rect x="712" y="178" width="270" height="120" rx="3" ry="3" fill="#FFFFFF" stroke="#D8DDE3" stroke-width="1.2"/>
+<rect x="712" y="178" width="270" height="4" fill="#CE0E2D"/>
+<rect x="730" y="202" width="30" height="30" rx="2" fill="#CE0E2D"/>
+<text x="745" y="222" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">03</text>
+<text x="776" y="212" class="card-title">全能型 Agent</text>
+<text x="776" y="236" class="card-sub">回合记忆与动作裁决</text>
+<text x="776" y="255" class="card-sub">交付底线 + 对抗机会</text>
+<rect x="1032" y="178" width="270" height="120" rx="3" ry="3" fill="#FFFFFF" stroke="#D8DDE3" stroke-width="1.2"/>
+<rect x="1032" y="178" width="270" height="4" fill="#CE0E2D"/>
+<rect x="1050" y="202" width="30" height="30" rx="2" fill="#CE0E2D"/>
+<text x="1065" y="222" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">04</text>
+<text x="1096" y="212" class="card-title">动作输出</text>
+<text x="1096" y="236" class="card-sub">GameActions</text>
+<text x="1096" y="255" class="card-sub">主动作 + 可选附加动作</text>
+<line x1="342" y1="238" x2="392" y2="238" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<line x1="662" y1="238" x2="712" y2="238" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<line x1="982" y1="238" x2="1032" y2="238" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<text x="56" y="386" class="section">核心能力模块</text>
+<rect x="72" y="414" width="232" height="72" rx="2" fill="#FAFAFA" stroke="#D8DDE3" stroke-width="1"/>
+<rect x="72" y="414" width="3" height="72" fill="#CE0E2D"/>
+<text x="90" y="441" class="section">地图与寻路</text>
+<text x="90" y="463" class="card-sub">Dijkstra + 天气成本</text>
+<rect x="330" y="414" width="232" height="72" rx="2" fill="#FAFAFA" stroke="#D8DDE3" stroke-width="1"/>
+<rect x="330" y="414" width="3" height="72" fill="#CE0E2D"/>
+<text x="348" y="441" class="section">策略引擎</text>
+<text x="348" y="463" class="card-sub">profile / strength / thresholds</text>
+<rect x="588" y="414" width="232" height="72" rx="2" fill="#FAFAFA" stroke="#D8DDE3" stroke-width="1"/>
+<rect x="588" y="414" width="3" height="72" fill="#CE0E2D"/>
+<text x="606" y="441" class="section">对手画像</text>
+<text x="606" y="463" class="card-sub">从可见行为动态识别</text>
+<rect x="846" y="414" width="232" height="72" rx="2" fill="#FAFAFA" stroke="#D8DDE3" stroke-width="1"/>
+<rect x="846" y="414" width="3" height="72" fill="#CE0E2D"/>
+<text x="864" y="441" class="section">战术模块</text>
+<text x="864" y="463" class="card-sub">资源/任务/设卡/窗口/Rush</text>
+<rect x="1104" y="414" width="232" height="72" rx="2" fill="#FAFAFA" stroke="#D8DDE3" stroke-width="1"/>
+<rect x="1104" y="414" width="3" height="72" fill="#CE0E2D"/>
+<text x="1122" y="441" class="section">恢复记忆</text>
+<text x="1122" y="463" class="card-sub">退避、失败动作、窗口模式</text>
+<path d="M 847 298 L 847 360 L 188 360 L 188 414" fill="none" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<path d="M 847 298 L 847 360 L 446 360 L 446 414" fill="none" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<path d="M 847 298 L 847 360 L 704 360 L 704 414" fill="none" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<path d="M 847 298 L 847 360 L 962 360 L 962 414" fill="none" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<path d="M 847 298 L 847 360 L 1220 360 L 1220 414" fill="none" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<rect x="36" y="548" width="1368" height="118" fill="#ffffff" stroke="#D8DDE3" stroke-width="1"/>
+<text x="56" y="584" class="section">服务端反馈</text>
+<text x="56" y="612" class="card-sub">下一回合 inquire 携带 events、actionResults、动态地图状态；Agent 只把这些反馈写入本地短期记忆，服务端始终是权威状态源。</text>
+<path d="M 1167 298 L 1167 548 L 870 548 L 870 486" fill="none" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<rect x="1033.0" y="526" width="54" height="20" rx="2" fill="#ffffff"/>
+<text x="1060" y="540" class="small" text-anchor="middle">结算反馈</text>
+<line x1="56" y1="708" x2="90" y2="708" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<text x="104" y="712" class="small">主流程</text>
+<line x1="56" y1="732" x2="90" y2="732" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<text x="104" y="736" class="small">模块依赖 / 状态反馈</text>
+</svg>

@@ -1,13 +1,21 @@
 package com.huawei.game.demo.official.allpurpose;
 
+import static com.huawei.game.demo.official.allpurpose.support.JsonSupport.arrayContains;
+import static com.huawei.game.demo.official.allpurpose.support.JsonSupport.firstText;
+import static com.huawei.game.demo.official.allpurpose.support.JsonSupport.hasText;
+import static com.huawei.game.demo.official.allpurpose.support.JsonSupport.payloadOrSelf;
+import static com.huawei.game.demo.official.allpurpose.support.JsonSupport.safeText;
+
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.huawei.game.demo.official.allpurpose.client.DemoAgent;
 import com.huawei.game.demo.official.allpurpose.map.MapGraph;
+import com.huawei.game.demo.official.allpurpose.map.WeatherRouteContext;
 import com.huawei.game.demo.official.allpurpose.protocol.ProtocolMessages;
 import com.huawei.game.demo.official.allpurpose.protocol.RoleActionCommand;
 import com.huawei.game.demo.official.allpurpose.strategy.AllPurposeStrategyTables;
 import com.huawei.game.demo.official.allpurpose.strategy.OpponentProfile;
+import com.huawei.game.demo.official.allpurpose.strategy.StrategyTuning;
 import com.huawei.game.demo.official.allpurpose.strategy.StrategyIntent;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,29 +38,18 @@ public final class AllPurposeDemoAgent implements DemoAgent {
     private static final double ICE_BOX_FRESHNESS_THRESHOLD = 80.0D;
     private static final double FINAL_LEG_ICE_BOX_FRESHNESS_THRESHOLD = 95.0D;
     private static final int MIN_RESOURCE_CLAIM_VALUE = 70;
-    private static final int PROACTIVE_GUARD_TASK_LEAD_THRESHOLD = 60;
-    private static final int DEFAULT_RESOURCE_CONTROL_INTENT_BIAS = 16;
-    private static final int DEFAULT_TASK_CAP_PUSH_INTENT_BIAS = 21;
-    private static final int DEFAULT_FAST_DELIVERY_INTENT_BIAS = 22;
-    private static final int DEFAULT_FRESH_DELIVERY_INTENT_BIAS = 20;
-    private static final int DEFAULT_GUARD_PRESSURE_INTENT_BIAS = 14;
-    private static final int DEFAULT_CONTEST_DOMINANCE_INTENT_BIAS = 18;
-    private static final int DEFAULT_RUSH_COMEBACK_INTENT_BIAS = 28;
-    private static final int DEFAULT_LEAD_PROTECT_INTENT_BIAS = 30;
-    private static final int DEFAULT_BOUNTY_CHASE_INTENT_BIAS = 12;
     private static final int TASK_SCORE_DELIVERY_DISCOUNT_DISABLED = 999;
     private static final List<String> FALLBACK_KEY_GUARD_NODES = List.of("S10", "S11");
     private static final Map<String, Set<String>> FALLBACK_DOWNSTREAM_NODES_AFTER_GUARD = Map.of(
             "S10", Set.of("S11", "S12", "S13", "S14", "S15"),
             "S11", Set.of("S12", "S13", "S14", "S15"));
     private static final List<String> FALLBACK_SCOUT_PRIORITY_NODES = List.of("S10", "S11", "S13", "S14");
-    private static final List<String> ROUTE_BIAS_TYPES = List.of(
-            "ROAD", "OFFICIAL_ROAD", "PALACE_ROAD", "WATER", "MOUNTAIN", "BRANCH");
     private static final Set<String> FALLBACK_PROCESS_STATIONS = Set.of("S02", "S04", "S05", "S11", "S13");
     private static final Set<String> CLAIM_TASK_FUEL_TYPES = Set.of("FAST_HORSE", "SHORT_HORSE", "BOAT_RIGHT");
 
     private final int playerId;
     private final AllPurposeStrategyTables strategyTables;
+    private final StrategyTuning tuning;
     private final Set<String> locallyScoutedNodes = new HashSet<>();
     private final Set<String> processedStations = new HashSet<>();
     private final Set<String> processStations = new HashSet<>(FALLBACK_PROCESS_STATIONS);
@@ -73,6 +70,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
     private final Map<String, String> contestTypesById = new HashMap<>();
     private final Set<String> seenWindowRevealKeys = new HashSet<>();
     private final Set<String> abstainDrawContests = new HashSet<>();
+    private final Map<String, Integer> predictedGuardHoldStartRounds = new HashMap<>();
     private boolean windowAbstainDrawSeen;
     private boolean mirroredGiftDockWindowSeen;
     private String lastClaimResourceKey;
@@ -81,6 +79,8 @@ public final class AllPurposeDemoAgent implements DemoAgent {
     private int processBackoffUntilRound;
     private int championWaterTempoLockUntilRound;
     private String championWaterTempoLockNodeId;
+    private int earlyWaterCorridorLockUntilRound;
+    private String earlyWaterCorridorLockNodeId;
     private String verifyGateNodeId = FALLBACK_VERIFY_GATE_NODE_ID;
     private String palaceStationNodeId = FALLBACK_PALACE_STATION_NODE_ID;
     private String terminalNodeId = FALLBACK_TERMINAL_NODE_ID;
@@ -93,6 +93,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
     AllPurposeDemoAgent(int playerId, AllPurposeStrategyTables strategyTables) {
         this.playerId = playerId;
         this.strategyTables = strategyTables;
+        this.tuning = new StrategyTuning(strategyTables);
         if (!fallbackProcessStationsEnabled()) {
             processStations.clear();
         }
@@ -120,6 +121,38 @@ public final class AllPurposeDemoAgent implements DemoAgent {
 
     private boolean finishOnlyMode(int round, JSONObject playerState, JSONObject inquireData) {
         return round >= leadProtectAdjustedFinishRound(playerState, inquireData);
+    }
+
+    private boolean opportunityStopLossMode(int round, JSONObject playerState, JSONObject inquireData) {
+        if (finishOnlyMode(round, playerState, inquireData)) {
+            return true;
+        }
+        OpponentProfile profile = opponentProfile(playerState, inquireData);
+        if (!strategyTables.profileBehaviorEnabled("protectTempoInsteadOfCurrentTask", profile)) {
+            return false;
+        }
+        if (playerState.getBooleanValue("delivered")) {
+            return true;
+        }
+        int taskScoreLine = strategyTables.thresholdFor(profile, "mediumOpponentTaskStopScore",
+                strategyTables.threshold("mediumOpponentTaskStopScore", 120));
+        if (playerState.getIntValue("taskScore") < taskScoreLine) {
+            return false;
+        }
+        int roundLine = strategyTables.thresholdFor(profile, "mediumOpponentTaskStopRound",
+                strategyTables.threshold("mediumOpponentTaskStopRound", 300));
+        int freshnessLine = strategyTables.thresholdFor(profile, "mediumOpponentTaskStopFreshness",
+                strategyTables.threshold("mediumOpponentTaskStopFreshness", 84));
+        boolean deliveryPressure = opponentCreatesDeliveryTempoPressure(playerState, inquireData, profile);
+        if (round < roundLine && playerState.getDoubleValue("freshness") > freshnessLine && !deliveryPressure) {
+            return false;
+        }
+        // 中阶任务/设卡对手常靠少量任务加稳定交付取胜；安全分之后要收束风险，
+        // 高阶全规则和冠军画像不走这个门控，避免把强对抗水路链误关掉。
+        LOG.info("全能型 Demo 进入上下文交付止损。round={}, taskScore={}, freshness={}, opponentProfile={}, deliveryPressure={}, reason=安全任务分已达成，停止远程任务/资源绕路并回主线",
+                round, playerState.getIntValue("taskScore"), playerState.getDoubleValue("freshness"), profile,
+                deliveryPressure);
+        return true;
     }
 
     private int minResourceClaimValue() {
@@ -228,7 +261,8 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         String state = playerState.getString("state");
         String currentNodeId = safeText(playerState.getString("currentNodeId"));
         String nextNodeId = safeText(playerState.getString("nextNodeId"));
-        Optional<RoleActionCommand> lifecycleAction = chooseLifecycleAction(playerState, round, state, nextNodeId);
+        Optional<RoleActionCommand> lifecycleAction = chooseLifecycleAction(playerState, inquireData, round, state,
+                currentNodeId, nextNodeId);
         if (lifecycleAction.isPresent()) {
             return lifecycleAction.get();
         }
@@ -238,8 +272,10 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         }
 
         JSONObject weather = inquireData.getJSONObject("weather");
-        Set<String> weatherPenalties = weatherPenalties(weather);
-        graph.updateRouteBiases(routeBiases(weather, opponentProfile(playerState, inquireData)));
+        WeatherRouteContext routeContext = WeatherRouteContext.from(weather, strategyTables,
+                opponentProfile(playerState, inquireData));
+        Set<String> weatherPenalties = loggedPenalizedRouteTypes(routeContext);
+        graph.updateRouteBiases(routeContext.routeBiases());
         boolean verified = playerState.getBooleanValue("verified");
         boolean championWaterTempoProcessFirst = shouldPrioritizeProcessForChampionWaterTempo(currentNodeId,
                 playerState, inquireData, round);
@@ -273,6 +309,13 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             return decision(round, playerState, guardAction.get(), "位于关键汇合点且资源足够，主动布防拖慢对手");
         }
 
+        Optional<RoleActionCommand> earlyWaterEntryHop = chooseEarlyWaterEntryCorridorHop(currentNodeId,
+                verified ? terminalNodeId : verifyGateNodeId, playerState, inquireData, weatherPenalties, round);
+        if (earlyWaterEntryHop.isPresent()) {
+            return decision(round, playerState, earlyWaterEntryHop.get(),
+                    "早期水路入口争夺已得手，短暂锁定下一个水路处理点，避免被陆路任务诱回去");
+        }
+
         Optional<RoleActionCommand> championWaterTempoHop = chooseChampionWaterTempoCorridorHop(currentNodeId,
                 verified ? terminalNodeId : verifyGateNodeId, playerState, inquireData, weatherPenalties, round);
         if (championWaterTempoHop.isPresent()) {
@@ -280,9 +323,11 @@ public final class AllPurposeDemoAgent implements DemoAgent {
                     "高阶水路节奏锁定：先占下一个水路处理点，避免被支线任务吸走");
         }
 
+        String targetNodeId = verified ? terminalNodeId : verifyGateNodeId;
+
         // 全能型 Demo 的得分上限来自任务，当前位置任务要先于资源；资源只拿马和冰鉴这类能直接改变胜负的高价值项。
         Optional<RoleActionCommand> currentTask = moduleEnabled("task", 41)
-                && !finishOnlyMode(round, playerState, inquireData)
+                && !opportunityStopLossMode(round, playerState, inquireData)
                 ? claimCurrentTask(currentNodeId, playerState, inquireData)
                 : Optional.empty();
         if (currentTask.isPresent()) {
@@ -296,6 +341,12 @@ public final class AllPurposeDemoAgent implements DemoAgent {
                     "当前位置任务点被对手逼近且我方暂不能领取，先设卡阻挡对手读条");
         }
 
+        Optional<RoleActionCommand> antiGuard = chooseAntiGuard(playerState, inquireData, currentNodeId,
+                targetNodeId, weatherPenalties, round);
+        if (antiGuard.isPresent()) {
+            return decision(round, playerState, antiGuard.get(), "下一跳存在敌方关隘，优先破关或强行通过");
+        }
+
         Optional<RoleActionCommand> resourceUse = moduleEnabled("resource", 21)
                 ? usefulResourceUse(playerState, inquireData, weatherPenalties, currentNodeId, round)
                 : Optional.empty();
@@ -304,26 +355,20 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         }
 
         Optional<RoleActionCommand> currentResource = moduleEnabled("resource", 21)
-                && !finishOnlyMode(round, playerState, inquireData)
+                && !opportunityStopLossMode(round, playerState, inquireData)
                 ? claimCurrentResource(currentNodeId, playerState, inquireData)
                 : Optional.empty();
         if (currentResource.isPresent()) {
             return decision(round, playerState, currentResource.get(), "当前位置有高价值公开资源，优先领取");
         }
 
-        String targetNodeId = verified ? terminalNodeId : verifyGateNodeId;
-
         Optional<String> postProcessedTaskChain = postProcessedTaskChain(currentNodeId, targetNodeId,
                 playerState, inquireData, weatherPenalties, round);
         if (postProcessedTaskChain.isPresent()) {
-            return decision(round, playerState, RoleActionCommand.moveTo(postProcessedTaskChain.get()),
+            return moveOrHoldForPredictedGuard(round, playerState, inquireData, currentNodeId,
+                    postProcessedTaskChain.get(), targetNodeId, weatherPenalties,
+                    opponentProfile(playerState, inquireData),
                     "当前加工点已完成，按地图路线和任务价值继续抢后续任务链");
-        }
-
-        Optional<RoleActionCommand> antiGuard = chooseAntiGuard(playerState, inquireData, currentNodeId,
-                targetNodeId, weatherPenalties, round);
-        if (antiGuard.isPresent()) {
-            return decision(round, playerState, antiGuard.get(), "下一跳存在敌方关隘，优先破关或强行通过");
         }
 
         Optional<RoleActionCommand> bountyChase = chooseBountyChase(playerState, inquireData, currentNodeId,
@@ -335,49 +380,63 @@ public final class AllPurposeDemoAgent implements DemoAgent {
 
         boolean taskScorePressure = remoteTaskDetourEnabled()
                 && moduleEnabled("task", 41)
-                && !finishOnlyMode(round, playerState, inquireData)
+                && !opportunityStopLossMode(round, playerState, inquireData)
                 && shouldPressTaskScore(playerState, inquireData, round);
         if (taskScorePressure) {
             Optional<String> taskDetour = nextHopTowardUsefulTask(currentNodeId, targetNodeId, playerState,
                     inquireData, weatherPenalties);
             if (taskDetour.isPresent()) {
-                return decision(round, playerState, RoleActionCommand.moveTo(taskDetour.get()),
+                return moveOrHoldForPredictedGuard(round, playerState, inquireData, currentNodeId,
+                        taskDetour.get(), targetNodeId, weatherPenalties, opponentProfile(playerState, inquireData),
                         "任务基础分不足 90，放宽绕路预算优先补皇榜任务");
             }
         }
 
         Optional<String> resourceDetour = moduleEnabled("resource", 21)
-                && !finishOnlyMode(round, playerState, inquireData)
+                && !opportunityStopLossMode(round, playerState, inquireData)
                 ? nextHopTowardUsefulResource(currentNodeId, targetNodeId, playerState, inquireData, weatherPenalties)
                 : Optional.empty();
         if (resourceDetour.isPresent()) {
-            return decision(round, playerState, RoleActionCommand.moveTo(resourceDetour.get()),
+            return moveOrHoldForPredictedGuard(round, playerState, inquireData, currentNodeId,
+                    resourceDetour.get(), targetNodeId, weatherPenalties, opponentProfile(playerState, inquireData),
                     "高价值资源绕路成本可接受，选择资源路线");
         }
 
         if (remoteTaskDetourEnabled()
-                && moduleEnabled("task", 41) && !finishOnlyMode(round, playerState, inquireData)
+                && moduleEnabled("task", 41) && !opportunityStopLossMode(round, playerState, inquireData)
                 && !taskScorePressure) {
             Optional<String> taskDetour = nextHopTowardUsefulTask(currentNodeId, targetNodeId, playerState,
                     inquireData, weatherPenalties);
             if (taskDetour.isPresent()) {
-                return decision(round, playerState, RoleActionCommand.moveTo(taskDetour.get()),
+                return moveOrHoldForPredictedGuard(round, playerState, inquireData, currentNodeId,
+                        taskDetour.get(), targetNodeId, weatherPenalties, opponentProfile(playerState, inquireData),
                         "高价值动态任务绕路成本可接受，选择任务路线");
             }
         }
 
         Set<String> deliveryRoutePenalties = deliveryRoutePenalties(playerState, inquireData, weatherPenalties);
-        return moveOrClearToward(round, playerState, currentNodeId, targetNodeId, deliveryRoutePenalties,
+        return moveOrClearToward(round, playerState, inquireData, currentNodeId, targetNodeId, deliveryRoutePenalties,
                 "未发现低风险资源/任务机会，按交付目标移动", "找不到去目标点的可达路径，保守等待",
                 opponentProfile(playerState, inquireData));
     }
 
-    private Optional<RoleActionCommand> chooseLifecycleAction(JSONObject playerState, int round,
-                                                             String state, String nextNodeId) {
+    private Optional<RoleActionCommand> chooseLifecycleAction(JSONObject playerState, JSONObject inquireData, int round,
+                                                             String state, String currentNodeId, String nextNodeId) {
         if (playerState.getBooleanValue("delivered")) {
             return Optional.of(decision(round, playerState, RoleActionCommand.waitAction(), "已经交付，后续回合保持等待"));
         }
         if ("MOVING".equals(state) && hasText(nextNodeId)) {
+            Optional<RoleActionCommand> guardEscape = chooseMovingGuardEscape(playerState, inquireData, currentNodeId,
+                    nextNodeId, round);
+            if (guardEscape.isPresent()) {
+                return guardEscape;
+            }
+            Optional<RoleActionCommand> movingRush = chooseMovingSpeedRush(playerState, inquireData, currentNodeId,
+                    nextNodeId, round);
+            if (movingRush.isPresent()) {
+                return Optional.of(decision(round, playerState, movingRush.get(),
+                        "移动中进入急策窗口，服务端允许 RUSH_SPEED 继续推进当前边，提前压缩后段耗时"));
+            }
             return Optional.of(decision(round, playerState, RoleActionCommand.moveTo(nextNodeId),
                     "移动中只能延续服务端下发的 nextNodeId；破关/强通等待服务端结算到可操作状态后再提交"));
         }
@@ -387,13 +446,169 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         return Optional.empty();
     }
 
+    private Optional<RoleActionCommand> chooseMovingSpeedRush(JSONObject playerState, JSONObject inquireData,
+                                                             String currentNodeId, String nextNodeId, int round) {
+        if (!hasText(currentNodeId) || !hasText(nextNodeId) || !isRushPhase(inquireData, round)
+                || !moduleEnabled("rush", 81) || playerState.getIntValue("rushTacticUsedCount") > 0
+                || playerState.getIntValue("goodFruit") <= 0 || hasActiveMoveBuff(playerState)) {
+            return Optional.empty();
+        }
+        Set<String> weatherPenalties = penalizedRouteTypes(inquireData.getJSONObject("weather"));
+        boolean verified = playerState.getBooleanValue("verified");
+        String targetNodeId = verified ? terminalNodeId : verifyGateNodeId;
+        if (!hasText(targetNodeId) || targetNodeId.equals(currentNodeId)) {
+            return Optional.empty();
+        }
+        OptionalInt targetDistance = projectedDistanceToNodeAllowingBlocked(playerState, targetNodeId, weatherPenalties);
+        if (targetDistance.isEmpty()) {
+            return Optional.empty();
+        }
+        boolean likelyBehind = isLikelyBehind(playerState, inquireData);
+        OpponentProfile opponentProfile = opponentProfile(playerState, inquireData);
+        if (!verified) {
+            int preGateRushThreshold = strategyTables.threshold("preGateRushSpeedMinDistance", Integer.MAX_VALUE);
+            if (targetDistance.getAsInt() >= preGateRushThreshold) {
+                LOG.info("全能型 Demo Rush规划 round={}, tactic=RUSH_SPEED, distanceToGate={}, reason=移动中未验核且宫门距离偏长，提前提速",
+                        round, targetDistance.getAsInt());
+                return Optional.of(RoleActionCommand.rushSpeed());
+            }
+            return Optional.empty();
+        }
+        boolean deliveryClockTight = round >= tuning.rushComebackAdjustedClockRound(likelyBehind, opponentProfile)
+                || targetDistance.getAsInt() >= tuning.rushComebackAdjustedDistanceCost(likelyBehind, opponentProfile);
+        if (deliveryClockTight) {
+            LOG.info("全能型 Demo Rush规划 round={}, tactic=RUSH_SPEED, distanceToEnd={}, reason=移动中已验核且交付窗口偏紧，提前提速",
+                    round, targetDistance.getAsInt());
+            return Optional.of(RoleActionCommand.rushSpeed());
+        }
+        return Optional.empty();
+    }
+
+    private Optional<RoleActionCommand> chooseMovingGuardEscape(JSONObject playerState, JSONObject inquireData,
+                                                               String currentNodeId, String nextNodeId, int round) {
+        if (!hasText(currentNodeId) || !hasText(nextNodeId)
+                || !isEnemyGuardOrPendingSetGuard(inquireData, nextNodeId, playerState)) {
+            return Optional.empty();
+        }
+        String targetNodeId = playerState.getBooleanValue("verified") ? terminalNodeId : verifyGateNodeId;
+        Set<String> weatherPenalties = penalizedRouteTypes(inquireData.getJSONObject("weather"));
+        Optional<String> detour = graph.nextHopAvoiding(currentNodeId, targetNodeId, weatherPenalties,
+                Set.of(nextNodeId));
+        if (detour.isPresent() && !nextNodeId.equals(detour.get())) {
+            if (!movingGuardDetourBeatsGuardTax(currentNodeId, nextNodeId, detour.get(), targetNodeId,
+                    weatherPenalties, inquireData, playerState, round)) {
+                return Optional.empty();
+            }
+            return Optional.of(decision(round, playerState, RoleActionCommand.moveTo(detour.get()),
+                    "移动途中目标点出现敌方设卡，动态改道避开时间税"));
+        }
+        // 交付止损后，当前边上的主动折返通常比吃一次关隘税更贵；优先把已有任务分兑现成终局分。
+        if (opportunityStopLossMode(round, playerState, inquireData)) {
+            return Optional.empty();
+        }
+        Optional<String> stagingNode = bestGuardEscapeStagingNode(currentNodeId, nextNodeId, targetNodeId,
+                weatherPenalties, inquireData, playerState);
+        return stagingNode.map(nodeId -> decision(round, playerState, RoleActionCommand.moveTo(nodeId),
+                "移动途中目标点成为设卡瓶颈，先退到相邻机动点，等待后续攻坚或强通"));
+    }
+
+    private boolean movingGuardDetourBeatsGuardTax(String currentNodeId, String guardedNodeId, String detourNodeId,
+                                                   String targetNodeId, Set<String> weatherPenalties,
+                                                   JSONObject inquireData, JSONObject playerState, int round) {
+        OptionalInt guardedRoute = graph.distanceAllowingBlocked(currentNodeId, targetNodeId, weatherPenalties);
+        OptionalInt detourEntry = graph.distance(currentNodeId, detourNodeId, weatherPenalties);
+        OptionalInt detourRest = graph.distanceAllowingBlocked(detourNodeId, targetNodeId, weatherPenalties);
+        if (guardedRoute.isEmpty() || detourEntry.isEmpty() || detourRest.isEmpty()) {
+            return true;
+        }
+        int detourCost = detourEntry.getAsInt() + detourRest.getAsInt();
+        int guardTax = estimatedMovingGuardHandlingTax(guardedNodeId, inquireData, playerState);
+        int guardedCost = guardedRoute.getAsInt() + guardTax;
+        if (detourCost <= guardedCost) {
+            return true;
+        }
+        LOG.info("全能型 Demo 放弃移动中设卡绕路 round={}, guardedNode={}, detourNode={}, detourCost={}, guardedCost={}, guardTax={}, reason=绕路成本高于攻坚/强通时间税，继续当前边等待可操作态处理关隘",
+                round, guardedNodeId, detourNodeId, detourCost, guardedCost, guardTax);
+        return false;
+    }
+
+    private int estimatedMovingGuardHandlingTax(String guardedNodeId, JSONObject inquireData, JSONObject playerState) {
+        JSONObject guardedNode = nodeById(inquireData.getJSONArray("nodes"), guardedNodeId).orElse(null);
+        int defense = guardDefense(guardedNode);
+        int configuredTax = strategyTables.threshold("movingGuardDetourGuardTax", 24);
+        if (defense <= 0) {
+            return configuredTax;
+        }
+        int goodSpend = Math.min(2, Math.max(0, playerState.getIntValue("goodFruit")));
+        int badSpend = Math.min(2, Math.max(0, playerState.getIntValue("badFruit")));
+        // MOVING 态不能立刻攻坚，但若库存足以一次破关，关隘税通常远低于上山/支线长绕路。
+        if (attackValue(goodSpend, badSpend) >= defense) {
+            return Math.max(8, configuredTax / 2);
+        }
+        return configuredTax;
+    }
+
+    private Optional<String> bestGuardEscapeStagingNode(String currentNodeId, String blockedNodeId,
+                                                       String targetNodeId, Set<String> weatherPenalties,
+                                                       JSONObject inquireData, JSONObject playerState) {
+        String selfTeam = playerTeam(playerState);
+        String bestNodeId = "";
+        int bestDistance = Integer.MAX_VALUE;
+        for (String candidate : graph.neighbors(currentNodeId)) {
+            if (!hasText(candidate) || candidate.equals(blockedNodeId) || graph.isBlocked(candidate)
+                    || isEnemyGuard(nodeById(inquireData.getJSONArray("nodes"), candidate).orElse(null), selfTeam)) {
+                continue;
+            }
+            OptionalInt distance = graph.distanceAllowingBlocked(candidate, targetNodeId, weatherPenalties);
+            if (distance.isPresent() && distance.getAsInt() < bestDistance) {
+                bestDistance = distance.getAsInt();
+                bestNodeId = candidate;
+            }
+        }
+        return hasText(bestNodeId) ? Optional.of(bestNodeId) : Optional.empty();
+    }
+
+    private boolean isEnemyGuardOrPendingSetGuard(JSONObject inquireData, String nodeId, JSONObject playerState) {
+        if (!hasText(nodeId)) {
+            return false;
+        }
+        if (moveBlockedGuardNodes.contains(nodeId)) {
+            return true;
+        }
+        if (isEnemyGuard(nodeById(inquireData.getJSONArray("nodes"), nodeId).orElse(null), playerTeam(playerState))) {
+            return true;
+        }
+        return hasEnemyPendingSetGuard(inquireData.getJSONArray("events"), nodeId, playerState)
+                || hasEnemyPendingSetGuard(inquireData.getJSONArray("messages"), nodeId, playerState)
+                || hasEnemyPendingSetGuard(inquireData.getJSONArray("actionResults"), nodeId, playerState);
+    }
+
+    private boolean hasEnemyPendingSetGuard(JSONArray entries, String nodeId, JSONObject playerState) {
+        if (entries == null) {
+            return false;
+        }
+        int selfPlayerId = playerState.getIntValue("playerId");
+        for (int i = 0; i < entries.size(); i++) {
+            JSONObject entry = entries.getJSONObject(i);
+            JSONObject payload = payloadOrSelf(entry);
+            if (payload == null || payload.getIntValue("playerId") == selfPlayerId
+                    || !"SET_GUARD".equals(payload.getString("processType"))) {
+                continue;
+            }
+            if (nodeId.equals(safeText(payload.getString("targetNodeId")))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private Optional<RoleActionCommand> chooseStationActionBeforeLeaving(JSONObject playerState, JSONObject inquireData,
                                                                         String currentNodeId,
                                                                         Set<String> weatherPenalties, int round,
                                                                         boolean championWaterTempoProcessFirst) {
         // 站点任务通常是分数上限的核心来源；任务领取不要求先 PROCESS，先抢任务可避免被对手读条抢走。
         if (!championWaterTempoProcessFirst
-                && moduleEnabled("task", 41) && !finishOnlyMode(round, playerState, inquireData)
+                && moduleEnabled("task", 41) && !opportunityStopLossMode(round, playerState, inquireData)
                 && isProcessStation(currentNodeId)) {
             Optional<RoleActionCommand> taskFuel = moduleEnabled("resource", 21)
                     ? claimTaskFuelBeforeSlackStationTask(currentNodeId, playerState, inquireData, weatherPenalties)
@@ -451,7 +666,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
                                                                               boolean verified,
                                                                               Set<String> weatherPenalties,
                                                                               int round) {
-        if (!currentResourceBeforeTask() || finishOnlyMode(round, playerState, inquireData)
+        if (!currentResourceBeforeTask() || opportunityStopLossMode(round, playerState, inquireData)
                 || (verified && terminalNodeId.equals(currentNodeId))
                 || (!verified && verifyGateNodeId.equals(currentNodeId))
                 || (!verified && terminalNodeId.equals(currentNodeId))) {
@@ -486,6 +701,30 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         Set<String> penalties = new HashSet<>(weatherPenalties);
         penalties.add("WATER");
         return penalties;
+    }
+
+    private boolean opponentCreatesDeliveryTempoPressure(JSONObject playerState, JSONObject inquireData,
+                                                         OpponentProfile profile) {
+        Optional<JSONObject> opponentState = opponentPlayer(playerState, inquireData);
+        if (opponentState.isEmpty()) {
+            return false;
+        }
+        JSONObject opponent = opponentState.get();
+        if (opponent.getBooleanValue("delivered") || opponent.getBooleanValue("verified")) {
+            return true;
+        }
+        String selfTargetNodeId = playerState.getBooleanValue("verified") ? terminalNodeId : verifyGateNodeId;
+        String opponentTargetNodeId = opponent.getBooleanValue("verified") ? terminalNodeId : verifyGateNodeId;
+        Set<String> weatherPenalties = penalizedRouteTypes(inquireData.getJSONObject("weather"));
+        OptionalInt selfDistance = projectedDistanceToNodeAllowingBlocked(playerState, selfTargetNodeId,
+                weatherPenalties);
+        OptionalInt opponentDistance = projectedDistanceToNodeAllowingBlocked(opponent, opponentTargetNodeId,
+                weatherPenalties);
+        if (selfDistance.isEmpty() || opponentDistance.isEmpty()) {
+            return false;
+        }
+        int tolerance = strategyTables.thresholdFor(profile, "mediumOpponentFinishPressureLeadTolerance", 18);
+        return opponentDistance.getAsInt() <= selfDistance.getAsInt() + tolerance;
     }
 
     private Optional<RoleActionCommand> chooseStaggeredGateVerify(JSONObject playerState, JSONObject inquireData,
@@ -542,7 +781,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         if (isRushPhase(inquireData, round)) {
             return isLikelyBehind(playerState, inquireData) ? StrategyIntent.RUSH_COMEBACK : StrategyIntent.LEAD_PROTECT;
         }
-        if (finishOnlyMode(round, playerState, inquireData)) {
+        if (opportunityStopLossMode(round, playerState, inquireData)) {
             return StrategyIntent.LEAD_PROTECT;
         }
         if (playerState.getDoubleValue("freshness") > 0.0D && playerState.getDoubleValue("freshness") < 78.0D) {
@@ -605,7 +844,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
 
     private boolean shouldSkipProactiveGuardForTempo(JSONObject playerState, JSONObject inquireData,
                                                     String guardNodeId, OpponentProfile opponentProfile) {
-        int threshold = guardPressureTempoSkipThreshold(opponentProfile);
+        int threshold = tuning.guardPressureTempoSkipThreshold(opponentProfile);
         if (playerState.getIntValue("taskScore") < threshold) {
             return false;
         }
@@ -638,7 +877,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             return Optional.empty();
         }
         if (!opponentThreatensNode(inquireData, playerState, currentNodeId, weatherPenalties,
-                guardPressureAdjustedThreshold(opponentProfile, "taskGuardThreatDistance", 28))) {
+                tuning.guardPressureAdjustedThreshold(opponentProfile, "taskGuardThreatDistance", 28))) {
             return Optional.empty();
         }
         int extraGoodFruit = Math.min(2, Math.max(1, playerState.getIntValue("goodFruit") - 1));
@@ -714,9 +953,9 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             int totalCost = toBounty.getAsInt() + fromBounty.getAsInt();
             int detourCost = Math.max(0, totalCost - direct.getAsInt());
             int rewardScore = Math.max(0, bounty.getIntValue("rewardScore"));
-            int adjustedValue = rewardScore + bountyChaseIntentAdjustment(opponentProfile);
+            int adjustedValue = rewardScore + tuning.bountyChaseIntentAdjustment(opponentProfile);
             if (adjustedValue < strategyTables.thresholdFor(opponentProfile, "bountyDetourMinRewardScore", 18)
-                    || detourCost > bountyDetourBudget(opponentProfile)) {
+                    || detourCost > tuning.bountyDetourBudget(opponentProfile)) {
                 continue;
             }
             if (adjustedValue > bestValue || adjustedValue == bestValue && totalCost < bestTotalCost) {
@@ -838,8 +1077,8 @@ public final class AllPurposeDemoAgent implements DemoAgent {
     }
 
     private int breakGuardMaxGoodFruit(OpponentProfile opponentProfile) {
-        // 默认配置仍是 2；放宽硬上限是为了让特定画像能一次性破掉 defense=6 的拖延卡。
-        return Math.max(0, Math.min(4,
+        // 服务端 BREAK_GUARD 单次好果上限是 2；配置再激进也不能生成会被拒绝的动作。
+        return Math.max(0, Math.min(2,
                 strategyTables.thresholdFor(opponentProfile, "breakGuardMaxGoodFruit", 2)));
     }
 
@@ -854,12 +1093,13 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         if (playerState.getIntValue("goodFruit") <= 0) {
             return Optional.empty();
         }
-        Set<String> weatherPenalties = weatherPenalties(inquireData.getJSONObject("weather"));
+        Set<String> weatherPenalties = penalizedRouteTypes(inquireData.getJSONObject("weather"));
         OptionalInt terminalDistance = graph.distance(currentNodeId, terminalNodeId, weatherPenalties);
         boolean likelyBehind = isLikelyBehind(playerState, inquireData);
         OpponentProfile opponentProfile = opponentProfile(playerState, inquireData);
-        boolean deliveryClockTight = round >= rushComebackAdjustedClockRound(likelyBehind, opponentProfile)
-                || terminalDistance.orElse(0) >= rushComebackAdjustedDistanceCost(likelyBehind, opponentProfile);
+        boolean deliveryClockTight = round >= tuning.rushComebackAdjustedClockRound(likelyBehind, opponentProfile)
+                || terminalDistance.orElse(0) >= tuning.rushComebackAdjustedDistanceCost(likelyBehind,
+                        opponentProfile);
         OptionalInt gateDistance = graph.distance(currentNodeId, verifyGateNodeId, weatherPenalties);
         int preGateRushThreshold = strategyTables.threshold("preGateRushSpeedMinDistance", Integer.MAX_VALUE);
         if (!playerState.getBooleanValue("verified") && !verifyGateNodeId.equals(currentNodeId)
@@ -955,7 +1195,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
                     contest.getString("contestId"));
             return "ABSTAIN";
         }
-        if (shouldConserveMirroredGiftDockSpend(contest)) {
+        if (shouldConserveMirroredGiftDockSpend(contest, playerState, inquireData)) {
             LOG.info("全能型 Demo 窗口止损：contestId={}, reason=DOCK 窗口已出现献贡镜像平局，停止继续烧好果",
                     contest.getString("contestId"));
             return "ABSTAIN";
@@ -975,12 +1215,16 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         return bestWindowCard(playerState);
     }
 
-    private boolean shouldConserveMirroredGiftDockSpend(JSONObject contest) {
+    private boolean shouldConserveMirroredGiftDockSpend(JSONObject contest, JSONObject playerState,
+                                                       JSONObject inquireData) {
         if (!"DOCK".equals(contest.getString("contestType"))) {
             return false;
         }
-        return mirroredGiftDockWindowSeen
+        OpponentProfile profile = opponentProfile(playerState, inquireData);
+        boolean mirrorSeen = mirroredGiftDockWindowSeen
                 || mirroredGiftDrawCounts.getOrDefault(contest.getString("contestId"), 0) > 0;
+        // 只有在画像明确偏保守时才把 DOCK 镜像平局当作省果信号；强对抗里 DOCK 通行权比好果更关键。
+        return mirrorSeen && strategyTables.profileBehaviorEnabled("conserveDockWindowSpend", profile);
     }
 
     private Optional<String> antiMirrorWindowCard(JSONObject contest, JSONObject playerState, JSONObject inquireData,
@@ -1064,7 +1308,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         }
         String currentNodeId = safeText(playerState.getString("currentNodeId"));
         String targetNodeId = playerState.getBooleanValue("verified") ? terminalNodeId : verifyGateNodeId;
-        Set<String> weatherPenalties = weatherPenalties(inquireData.getJSONObject("weather"));
+        Set<String> weatherPenalties = penalizedRouteTypes(inquireData.getJSONObject("weather"));
 
         Optional<String> obstacle = firstRouteObstacle(currentNodeId, targetNodeId, inquireData, weatherPenalties);
         if (obstacle.isPresent() && !mainActionAlreadyHandlesObstacle(mainAction, obstacle.get())
@@ -1136,13 +1380,15 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         return Math.max(1, strategyTables.thresholdFor(opponentProfile, "squadReinforceMinAvailable", 2));
     }
 
-    private RoleActionCommand moveOrClearToward(int round, JSONObject playerState, String currentNodeId,
-                                                String targetNodeId, Set<String> weatherPenalties,
+    private RoleActionCommand moveOrClearToward(int round, JSONObject playerState, JSONObject inquireData,
+                                                String currentNodeId, String targetNodeId,
+                                                Set<String> weatherPenalties,
                                                 String moveReason, String waitReason,
                                                 OpponentProfile opponentProfile) {
         Optional<String> nextHop = graph.nextHop(currentNodeId, targetNodeId, weatherPenalties);
         if (nextHop.isPresent()) {
-            return decision(round, playerState, RoleActionCommand.moveTo(nextHop.get()), moveReason);
+            return moveOrHoldForPredictedGuard(round, playerState, inquireData, currentNodeId, nextHop.get(),
+                    targetNodeId, weatherPenalties, opponentProfile, moveReason);
         }
 
         // 默认地图会把 S11 等必经点设为障碍；没有可达路线时，先推进到障碍前并清障。
@@ -1160,6 +1406,120 @@ public final class AllPurposeDemoAgent implements DemoAgent {
                             moveReason + "，前方有障碍，先推进到清障点");
                 })
                 .orElseGet(() -> decision(round, playerState, RoleActionCommand.waitAction(), waitReason));
+    }
+
+    private RoleActionCommand moveOrHoldForPredictedGuard(int round, JSONObject playerState, JSONObject inquireData,
+                                                          String currentNodeId, String nextHop, String targetNodeId,
+                                                          Set<String> weatherPenalties,
+                                                          OpponentProfile opponentProfile, String moveReason) {
+        Optional<RoleActionCommand> predictedGuardHold = choosePredictedGuardHold(playerState, currentNodeId,
+                nextHop, targetNodeId, weatherPenalties, round, opponentProfile, inquireData);
+        if (predictedGuardHold.isPresent()) {
+            return decision(round, playerState, predictedGuardHold.get(),
+                    "下一跳大概率即将被对手设卡，留在当前节点等待可攻坚窗口");
+        }
+        return decision(round, playerState, RoleActionCommand.moveTo(nextHop), moveReason);
+    }
+
+    private Optional<RoleActionCommand> choosePredictedGuardHold(JSONObject playerState, String currentNodeId,
+                                                                String nextHop, String targetNodeId,
+                                                                Set<String> weatherPenalties, int round,
+                                                                OpponentProfile opponentProfile,
+                                                                JSONObject inquireData) {
+        if (!moduleEnabled("guard", 61) || round < strategyTables.threshold("predictedGuardHoldMinRound", 180)
+                || !hasText(currentNodeId) || !hasText(nextHop)
+                || playerState.getIntValue("goodFruit") + playerState.getIntValue("badFruit") <= 0) {
+            return Optional.empty();
+        }
+        if (isEnemyGuard(nodeById(inquireData.getJSONArray("nodes"), nextHop).orElse(null), playerTeam(playerState))) {
+            return Optional.empty();
+        }
+        String holdKey = currentNodeId + "->" + nextHop;
+        int startedRound = predictedGuardHoldStartRounds.getOrDefault(holdKey, round);
+        int maxHoldRounds = strategyTables.thresholdFor(opponentProfile, "predictedGuardHoldMaxRound", 70);
+        if (round - startedRound > maxHoldRounds) {
+            predictedGuardHoldStartRounds.remove(holdKey);
+            return Optional.empty();
+        }
+        if (!isLikelyGuardBottleneck(currentNodeId, nextHop, targetNodeId, weatherPenalties)) {
+            return Optional.empty();
+        }
+        if (!opponentLikelyToSetGuardOnNextHop(playerState, nextHop, weatherPenalties, opponentProfile,
+                inquireData)) {
+            predictedGuardHoldStartRounds.remove(holdKey);
+            return Optional.empty();
+        }
+        predictedGuardHoldStartRounds.putIfAbsent(holdKey, round);
+        // 服务端 MOVING 态禁止 BREAK_GUARD/FORCED_PASS；在边上被设卡会丢失主动作权限，所以宁可在相邻点等 guard 成型。
+        return Optional.of(RoleActionCommand.waitAction());
+    }
+
+    private boolean isLikelyGuardBottleneck(String currentNodeId, String nextHop, String targetNodeId,
+                                            Set<String> weatherPenalties) {
+        if (keyGuardNodes.contains(nextHop)) {
+            return true;
+        }
+        Optional<String> detour = graph.nextHopAvoiding(currentNodeId, targetNodeId, weatherPenalties,
+                Set.of(nextHop));
+        if (detour.isEmpty() || nextHop.equals(detour.get())) {
+            return false;
+        }
+        OptionalInt directAfterNext = graph.distanceAllowingBlocked(nextHop, targetNodeId, weatherPenalties);
+        OptionalInt detourAfterNext = graph.distanceAllowingBlocked(detour.get(), targetNodeId, weatherPenalties);
+        int bottleneckPenalty = strategyTables.threshold("predictedGuardBottleneckPenalty", 24);
+        return directAfterNext.isPresent() && detourAfterNext.isPresent()
+                && detourAfterNext.getAsInt() - directAfterNext.getAsInt() >= bottleneckPenalty;
+    }
+
+    private boolean opponentLikelyToSetGuardOnNextHop(JSONObject playerState, String nextHop,
+                                                      Set<String> weatherPenalties,
+                                                      OpponentProfile opponentProfile, JSONObject inquireData) {
+        Optional<JSONObject> opponent = opponentPlayer(playerState, inquireData);
+        if (opponent.isEmpty() || opponent.get().getBooleanValue("delivered")
+                || !opponentHasGuardCapacity(opponent.get(), opponentProfile)) {
+            return false;
+        }
+        String opponentCurrent = safeText(opponent.get().getString("currentNodeId"));
+        String opponentNext = safeText(opponent.get().getString("nextNodeId"));
+        if (!nextHop.equals(opponentCurrent) && !nextHop.equals(opponentNext)) {
+            return false;
+        }
+        String selfCurrent = safeText(playerState.getString("currentNodeId"));
+        if (nextHop.equals(opponentNext) && selfCurrent.equals(opponentCurrent)
+                && opponent.get().getDoubleValue("progress") > 0.0D) {
+            return true;
+        }
+        if (nextHop.equals(opponentCurrent) && !"MOVING".equals(opponent.get().getString("state"))) {
+            return true;
+        }
+        OptionalInt selfEdge = graph.distance(playerState.getString("currentNodeId"), nextHop, weatherPenalties);
+        OptionalInt opponentEta = projectedDistanceToNode(opponent.get(), nextHop, weatherPenalties);
+        int slack = strategyTables.thresholdFor(opponentProfile, "predictedGuardArrivalSlack", 12);
+        return selfEdge.isPresent() && opponentEta.isPresent()
+                && opponentEta.getAsInt() <= selfEdge.getAsInt() + slack;
+    }
+
+    private boolean opponentHasGuardCapacity(JSONObject opponent, OpponentProfile opponentProfile) {
+        return opponent.getIntValue("guardActionPoint") > 0
+                || opponentProfile == OpponentProfile.COMBAT_CONTROLLER
+                || opponentProfile == OpponentProfile.ADVANCED_FULL_RULES
+                || opponentProfile == OpponentProfile.CHAMPION
+                || opponentProfile == OpponentProfile.WATER_TASK_RACER
+                || isHighRuleWaterTaskRunner(opponent, opponentProfile);
+    }
+
+    private boolean isHighRuleWaterTaskRunner(JSONObject opponent, OpponentProfile opponentProfile) {
+        int taskScore = opponent.getIntValue("taskScore");
+        if (taskScore < strategyTables.thresholdFor(opponentProfile, "predictedGuardTaskScore", 90)) {
+            return false;
+        }
+        if (opponent.getIntValue("waterRounds")
+                >= strategyTables.thresholdFor(opponentProfile, "predictedGuardWaterRounds", 30)) {
+            return true;
+        }
+        String routeSignal = (firstText(opponent, "mainRoute", "routeType", "currentRouteType")
+                + "|" + firstText(opponent, "routeTaskScore")).toUpperCase(Locale.ROOT);
+        return routeSignal.contains("WATER");
     }
 
     private boolean shouldUseObstacleForcedPass(JSONObject playerState, int round, OpponentProfile opponentProfile) {
@@ -1216,7 +1576,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         if (freshness <= 0.0D) {
             return false;
         }
-        if (freshness <= freshDeliveryAdjustedThreshold("iceBoxUseFreshness",
+        if (freshness <= tuning.freshDeliveryAdjustedThreshold("iceBoxUseFreshness",
                 (int) ICE_BOX_FRESHNESS_THRESHOLD)) {
             return true;
         }
@@ -1224,8 +1584,8 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         // Before the final leg, one extra tick is usually worth far less than 5-10 freshness score.
         return playerState.getBooleanValue("verified")
                 && verifyGateNodeId.equals(safeText(playerState.getString("currentNodeId")))
-                && freshness <= freshDeliveryAdjustedThreshold("finalLegIceBoxUseFreshness",
-                (int) FINAL_LEG_ICE_BOX_FRESHNESS_THRESHOLD);
+                && freshness <= tuning.freshDeliveryAdjustedThreshold("finalLegIceBoxUseFreshness",
+                        (int) FINAL_LEG_ICE_BOX_FRESHNESS_THRESHOLD);
     }
 
     private boolean shouldReserveClaimTaskFuel(String resourceType, JSONObject playerState, JSONObject inquireData,
@@ -1244,7 +1604,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         int round = inquireData.getIntValue("round");
         for (int i = 0; i < tasks.size(); i++) {
             JSONObject task = tasks.getJSONObject(i);
-            if (!isReachableClaimTaskFuelTarget(task, currentNodeId, round, playerState, inquireData,
+            if (!isReachableClaimTaskFuelTarget(resourceType, task, currentNodeId, round, playerState, inquireData,
                     weatherPenalties)) {
                 continue;
             }
@@ -1257,7 +1617,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         return false;
     }
 
-    private boolean isReachableClaimTaskFuelTarget(JSONObject task, String currentNodeId, int round,
+    private boolean isReachableClaimTaskFuelTarget(String resourceType, JSONObject task, String currentNodeId, int round,
                                                   JSONObject playerState, JSONObject inquireData,
                                                   Set<String> weatherPenalties) {
         if (task == null || !"CLAIM_TASK".equals(task.getString("processType"))
@@ -1286,11 +1646,45 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         }
         if (opponentLikelyCompletesTaskFirst(task, toTask.getAsInt(), round, playerState, inquireData,
                 weatherPenalties)) {
-            return false;
+            return shouldReserveFuelForClaimTaskCluster(resourceType, task, currentNodeId, round, playerState,
+                    inquireData, weatherPenalties);
         }
         int processRound = Math.max(1, task.getIntValue("processRound"));
         int expireRound = task.getIntValue("expireRound");
         return expireRound <= 0 || round + toTask.getAsInt() + processRound <= expireRound;
+    }
+
+    private boolean shouldReserveFuelForClaimTaskCluster(String resourceType, JSONObject task, String currentNodeId,
+                                                         int round, JSONObject playerState, JSONObject inquireData,
+                                                         Set<String> weatherPenalties) {
+        OpponentProfile profile = opponentProfile(playerState, inquireData);
+        if (!strategyTables.profileBehaviorEnabled("taskRacePressure", profile)
+                && !strategyTables.profileBehaviorEnabled("championWaterTaskChain", profile)
+                && !strategyTables.profileBehaviorEnabled("claimTaskFuelClusterReserve", profile)) {
+            return false;
+        }
+        if (playerState.getIntValue("taskScore") < strategyTables.thresholdFor(profile,
+                "claimTaskFuelClusterMinTaskScore", 90)) {
+            return false;
+        }
+        if (round > strategyTables.thresholdFor(profile, "claimTaskFuelClusterMaxRound", 260)
+                || task.getIntValue("score") < strategyTables.thresholdFor(profile,
+                "claimTaskFuelClusterMinScore", 30)) {
+            return false;
+        }
+        JSONObject resources = playerState.getJSONObject("resources");
+        if (resourceCount(resources, resourceType) != 1 || totalClaimTaskFuelCount(resources) != 1) {
+            return false;
+        }
+        String taskNodeId = task.getString("nodeId");
+        OptionalInt toTask = graph.distance(currentNodeId, taskNodeId, weatherPenalties);
+        if (toTask.isEmpty() || toTask.getAsInt() > strategyTables.thresholdFor(profile,
+                "claimTaskFuelClusterMaxDistance", 70)) {
+            return false;
+        }
+        LOG.info("全能型 Demo 保留最后任务燃料 round={}, resourceType={}, taskId={}, taskNode={}, reason=对手已抢当前领取任务，但中局同类换乘任务可能继续刷新",
+                round, resourceType, task.getString("taskId"), taskNodeId);
+        return true;
     }
 
     private Optional<RoleActionCommand> claimCurrentResource(String currentNodeId, JSONObject playerState,
@@ -1557,6 +1951,9 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         if (!strategyTables.profileBehaviorEnabled("waterTempoProtection", profile)) {
             return false;
         }
+        if (!hasObservedAdvancedTempoPressure(playerState, inquireData)) {
+            return false;
+        }
         if (playerState.getBooleanValue("verified") || palaceStationNodeId.equals(currentNodeId)) {
             return false;
         }
@@ -1724,7 +2121,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             if (!shouldClaimCurrentResource(nodeId, resource.get(), playerState, inquireData)) {
                 continue;
             }
-            int value = resourceControlAdjustedValue(resource.get(), opponentProfile);
+            int value = tuning.resourceControlAdjustedValue(resource.get(), opponentProfile);
             if (value < strategyTables.thresholdFor(opponentProfile, "remoteResourceMinValue", 70)) {
                 continue;
             }
@@ -1813,8 +2210,11 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             int routeBonus = taskRouteAffinityBonus(task, inquireData, taskNodeId, opponentProfile);
             int interceptionBonus = taskInterceptionBonus(taskNodeId, toTask.getAsInt(), playerState, inquireData,
                     weatherPenalties);
-            int intentAdjustedTaskValue = rawTaskValue + taskCapPushIntentAdjustment(opponentProfile);
-            int taskValue = intentAdjustedTaskValue + routeBonus + interceptionBonus - leadPenalty;
+            int earlyWaterEntryBonus = earlyWaterCorridorContestBonus(task, taskNodeId, toTask.getAsInt(),
+                    playerState, inquireData, weatherPenalties);
+            int intentAdjustedTaskValue = rawTaskValue + tuning.taskCapPushIntentAdjustment(opponentProfile);
+            int taskValue = intentAdjustedTaskValue + routeBonus + interceptionBonus + earlyWaterEntryBonus
+                    - leadPenalty;
             // 地图会变化，所以不押固定任务点；遇到任务竞速型对手时，放宽绕路预算并给对手已占优的点降权。
             // 但水路/任务链和可抢到的对手目标会得到额外预算，形成“水路+抢任务+卡任务”的打法。
             int allowedCost = direct.getAsInt()
@@ -1839,7 +2239,8 @@ public final class AllPurposeDemoAgent implements DemoAgent {
     private Optional<String> postProcessedTaskChain(String currentNodeId, String targetNodeId,
                                                    JSONObject playerState, JSONObject inquireData,
                                                    Set<String> weatherPenalties, int round) {
-        if (!remoteTaskDetourEnabled() || !moduleEnabled("task", 41) || finishOnlyMode(round, playerState, inquireData)
+        if (!remoteTaskDetourEnabled() || !moduleEnabled("task", 41)
+                || opportunityStopLossMode(round, playerState, inquireData)
                 || !processedStations.contains(currentNodeId)) {
             return Optional.empty();
         }
@@ -1869,6 +2270,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         String bestTaskId = null;
         int bestValue = Integer.MIN_VALUE;
         int bestTotalCost = Integer.MAX_VALUE;
+        boolean bestEarlyWaterEntryContest = false;
         for (int i = 0; i < tasks.size(); i++) {
             JSONObject task = tasks.getJSONObject(i);
             if (!isViableRemoteTask(task, currentNodeId, round, playerState, opponentProfile)) {
@@ -1910,7 +2312,9 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             int chainContestBonus = contestDespiteOpponentLead
                     ? strategyTables.threshold("taskChainContestBonus", 36)
                     : 0;
-            int value = rawValue + routeBonus + interceptionBonus + chainContestBonus;
+            int earlyWaterEntryBonus = earlyWaterCorridorContestBonus(task, taskNodeId, toTask.getAsInt(),
+                    playerState, inquireData, weatherPenalties);
+            int value = rawValue + routeBonus + interceptionBonus + chainContestBonus + earlyWaterEntryBonus;
             int detourBudget = strategyTables.threshold("postProcessTaskDetourBudget",
                     42);
             // 加工后的连续任务通常发生在中段换乘点；用动态 route/task 信息扩一点预算，
@@ -1919,7 +2323,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
                     + (contestDespiteOpponentLead
                     ? strategyTables.threshold("taskChainContestDetourBonus", 20)
                     : 0)
-                    - fastDeliveryIntentAdjustment() / 2;
+                    - tuning.fastDeliveryIntentAdjustment() / 2;
             if (task.getIntValue("score") < strategyTables.threshold("postProcessMinTaskScore", 25)
                     || detourCost > allowedDetour) {
                 continue;
@@ -1929,6 +2333,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
                 bestTaskId = taskId;
                 bestValue = value;
                 bestTotalCost = totalCost;
+                bestEarlyWaterEntryContest = earlyWaterEntryBonus > 0;
             }
         }
         if (!hasText(bestTaskNodeId)) {
@@ -1937,7 +2342,14 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         LOG.info("全能型 Demo 启用加工后任务链 round={}, currentNode={}, taskNode={}, taskId={}, value={}, totalCost={}, taskScore={}",
                 round, currentNodeId, bestTaskNodeId, bestTaskId, bestValue, bestTotalCost,
                 playerState.getIntValue("taskScore"));
-        return graph.nextHop(currentNodeId, bestTaskNodeId, weatherPenalties);
+        if (bestEarlyWaterEntryContest) {
+            earlyWaterCorridorLockNodeId = bestTaskNodeId;
+            earlyWaterCorridorLockUntilRound = Math.max(earlyWaterCorridorLockUntilRound,
+                    round + strategyTables.threshold("earlyWaterCorridorLockRounds", 80));
+        }
+        String selectedTaskNodeId = bestTaskNodeId;
+        return nextHopTowardTaskAvoidingOpponentRoute(currentNodeId, selectedTaskNodeId, playerState, inquireData,
+                weatherPenalties).or(() -> graph.nextHop(currentNodeId, selectedTaskNodeId, weatherPenalties));
     }
 
     private Optional<String> championWaterTaskChainHop(String currentNodeId, String targetNodeId,
@@ -2013,7 +2425,152 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         LOG.info("全能型 Demo 高阶水路链抢位 round={}, currentNode={}, taskNode={}, taskId={}, score={}, totalCost={}, taskScore={}, reason=高阶对手会滚水路任务分，先占水路走廊",
                 round, currentNodeId, bestTaskNodeId, bestTaskId, bestScore, bestTotalCost,
                 playerState.getIntValue("taskScore"));
-        return graph.nextHop(currentNodeId, bestTaskNodeId, weatherPenalties);
+        String selectedTaskNodeId = bestTaskNodeId;
+        return nextHopTowardTaskAvoidingOpponentRoute(currentNodeId, selectedTaskNodeId, playerState, inquireData,
+                weatherPenalties).or(() -> graph.nextHop(currentNodeId, selectedTaskNodeId, weatherPenalties));
+    }
+
+    private Optional<RoleActionCommand> chooseEarlyWaterEntryCorridorHop(String currentNodeId, String targetNodeId,
+                                                                         JSONObject playerState,
+                                                                         JSONObject inquireData,
+                                                                         Set<String> weatherPenalties, int round) {
+        if (!isEarlyWaterCorridorLockActive(currentNodeId, round)
+                || !processedStations.contains(currentNodeId)
+                || playerState.getBooleanValue("verified")) {
+            return Optional.empty();
+        }
+        Optional<String> nextHop = nextWaterCorridorHop(currentNodeId, targetNodeId, inquireData, weatherPenalties);
+        if (nextHop.isEmpty()) {
+            return Optional.empty();
+        }
+        earlyWaterCorridorLockUntilRound = 0;
+        earlyWaterCorridorLockNodeId = "";
+        return Optional.of(RoleActionCommand.moveTo(nextHop.get()));
+    }
+
+    private boolean isEarlyWaterCorridorLockActive(String currentNodeId, int round) {
+        return hasText(earlyWaterCorridorLockNodeId)
+                && round <= earlyWaterCorridorLockUntilRound
+                && earlyWaterCorridorLockNodeId.equals(currentNodeId);
+    }
+
+    private Optional<String> nextHopTowardTaskAvoidingOpponentRoute(String currentNodeId, String taskNodeId,
+                                                                    JSONObject playerState, JSONObject inquireData,
+                                                                    Set<String> weatherPenalties) {
+        OptionalInt selfDistance = graph.distance(currentNodeId, taskNodeId, weatherPenalties);
+        if (selfDistance.isEmpty()) {
+            return Optional.empty();
+        }
+        Set<String> occupiedRouteNodes = opponentOccupiedRouteNodesNearTask(taskNodeId, selfDistance.getAsInt(),
+                playerState, inquireData, weatherPenalties);
+        if (occupiedRouteNodes.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<String> nextHop = graph.nextHopAvoiding(currentNodeId, taskNodeId, weatherPenalties,
+                occupiedRouteNodes);
+        nextHop.ifPresent(hop -> LOG.info("全能型 Demo 任务抢位侧路切入 currentNode={}, taskNode={}, nextHop={}, avoidedNodes={}, reason=对手已占住正面路线，改走可达侧路减少锁步/拥堵",
+                currentNodeId, taskNodeId, hop, occupiedRouteNodes));
+        return nextHop;
+    }
+
+    private Set<String> opponentOccupiedRouteNodesNearTask(String taskNodeId, int selfDistance,
+                                                           JSONObject playerState, JSONObject inquireData,
+                                                           Set<String> weatherPenalties) {
+        JSONArray players = inquireData == null ? null : inquireData.getJSONArray("players");
+        if (players == null || !hasText(taskNodeId)) {
+            return Set.of();
+        }
+        int selfPlayerId = playerState.getIntValue("playerId");
+        String selfTeam = playerTeam(playerState);
+        Set<String> occupied = new HashSet<>();
+        int tolerance = strategyTables.threshold("taskInterceptionLeadTolerance", 10);
+        for (int i = 0; i < players.size(); i++) {
+            JSONObject opponent = players.getJSONObject(i);
+            if (opponent == null || opponent.getIntValue("playerId") == selfPlayerId
+                    || opponent.getIntValue("playerId") == playerId || opponent.getBooleanValue("delivered")) {
+                continue;
+            }
+            String candidateTeam = playerTeam(opponent);
+            if (hasText(selfTeam) && selfTeam.equals(candidateTeam)) {
+                continue;
+            }
+            if (!hasObservedOpponentTaskPressure(opponent)) {
+                continue;
+            }
+            OptionalInt opponentDistance = projectedDistanceToNode(opponent, taskNodeId, weatherPenalties);
+            if (opponentDistance.isEmpty() || opponentDistance.getAsInt() > selfDistance + tolerance) {
+                continue;
+            }
+            String current = safeText(opponent.getString("currentNodeId"));
+            String next = safeText(opponent.getString("nextNodeId"));
+            if (hasText(current) && !currentNodeIdEqualsTask(current, taskNodeId)) {
+                occupied.add(current);
+            }
+            if (hasText(next) && !currentNodeIdEqualsTask(next, taskNodeId)) {
+                occupied.add(next);
+            }
+        }
+        return occupied;
+    }
+
+    private boolean hasObservedAdvancedTempoPressure(JSONObject playerState, JSONObject inquireData) {
+        Optional<JSONObject> opponent = opponentPlayer(playerState, inquireData);
+        if (opponent.isEmpty()) {
+            return false;
+        }
+        JSONObject value = opponent.get();
+        return hasObservedOpponentTaskPressure(value)
+                || value.getIntValue("guardActionPoint") >= strategyTables.threshold("opponentAdvancedGuardPoint", 3)
+                && visibleResourceCount(value) >= strategyTables.threshold("opponentResourceInventoryCount", 1)
+                || value.getIntValue("squadInFlight") > 0
+                || usedSquadCount(value) >= strategyTables.threshold("opponentSquadUsedCount", 1)
+                || value.getIntValue("rushTacticUsedCount") >= strategyTables.threshold("opponentRushTacticUsedCount", 1);
+    }
+
+    private boolean hasObservedOpponentTaskPressure(JSONObject opponent) {
+        if (opponent == null) {
+            return false;
+        }
+        if (opponent.getIntValue("taskScore") >= strategyTables.threshold("opponentTaskRacerTaskScore", 30)) {
+            return true;
+        }
+        String routeTaskScore = firstText(opponent, "routeTaskScore", "routeResourceCount")
+                .toUpperCase(Locale.ROOT);
+        return routeTaskScore.contains("TASK") || routeTaskScore.matches(".*[A-Z]+:[1-9][0-9]*.*");
+    }
+
+    private int visibleResourceCount(JSONObject player) {
+        JSONObject resources = player == null ? null : player.getJSONObject("resources");
+        if (resources == null || resources.isEmpty()) {
+            return 0;
+        }
+        int total = 0;
+        for (String key : resources.keySet()) {
+            total += Math.max(0, resources.getIntValue(key));
+        }
+        return total;
+    }
+
+    private int usedSquadCount(JSONObject player) {
+        if (player == null) {
+            return 0;
+        }
+        if (player.containsKey("squadUsed")) {
+            return player.getIntValue("squadUsed");
+        }
+        if (!player.containsKey("squadAvailable")) {
+            return 0;
+        }
+        int available = player.getIntValue("squadAvailable");
+        int baseline = strategyTables.threshold("opponentSquadAvailableBaseline", 8);
+        if (available <= 0 || available >= baseline) {
+            return 0;
+        }
+        return baseline - available;
+    }
+
+    private boolean currentNodeIdEqualsTask(String nodeId, String taskNodeId) {
+        return hasText(taskNodeId) && taskNodeId.equals(nodeId);
     }
 
     private Optional<JSONObject> activeTaskAt(JSONArray tasks, String nodeId, int round, JSONObject playerState) {
@@ -2190,10 +2747,16 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             return false;
         }
         OpponentProfile profile = opponentProfile(playerState, inquireData);
-        if (!strategyTables.profileBehaviorEnabled("avoidRemoteWaterTaskChain", profile)) {
+        if (!isTaskChainRouteContext(task, inquireData, taskNodeId)) {
             return false;
         }
-        if (!isTaskChainRouteContext(task, inquireData, taskNodeId)) {
+        if (isLowPressureOpponentAlreadyOccupyingWaterTask(profile, taskNodeId, selfDistance, playerState,
+                inquireData, weatherPenalties)) {
+            LOG.info("全能型 Demo 普通对手水路诱饵降权 taskId={}, taskNode={}, opponentProfile={}, reason=对手缺少水路历史，仅贴近单个水路任务，避免锁步拥堵并保持陆路节奏",
+                    task.getString("taskId"), taskNodeId, profile);
+            return true;
+        }
+        if (!strategyTables.profileBehaviorEnabled("avoidRemoteWaterTaskChain", profile)) {
             return false;
         }
         if (opponentCanStillBeContestedAtTask(taskNodeId, selfDistance, playerState, inquireData,
@@ -2205,6 +2768,73 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         LOG.info("全能型 Demo 中等对手水路降权 taskId={}, taskNode={}, opponentProfile={}, reason=优先路路节奏和鲜度，不抢远端水路任务链",
                 task.getString("taskId"), taskNodeId, profile);
         return true;
+    }
+
+    private boolean isLowPressureOpponentAlreadyOccupyingWaterTask(OpponentProfile profile, String taskNodeId,
+                                                                   int selfDistance, JSONObject playerState,
+                                                                   JSONObject inquireData,
+                                                                   Set<String> weatherPenalties) {
+        if (profile != OpponentProfile.UNKNOWN && profile != OpponentProfile.PASSIVE_FINISHER
+                && profile != OpponentProfile.RESOURCE_ROUTE) {
+            return false;
+        }
+        Optional<JSONObject> opponent = opponentPlayer(playerState, inquireData);
+        if (opponent.isEmpty() || hasObservedWaterRouteSignal(opponent.get(), inquireData)) {
+            return false;
+        }
+        String opponentCurrent = safeText(opponent.get().getString("currentNodeId"));
+        String opponentNext = safeText(opponent.get().getString("nextNodeId"));
+        if (taskNodeId.equals(opponentNext)) {
+            int progressRound = movingProgressRound(opponent.get());
+            if (progressRound <= strategyTables.threshold("lowPressureWaterCorridorEntryMaxProgressRound", 1)
+                    && canContestFreshWaterCorridorEntry(opponent.get(), taskNodeId, selfDistance,
+                    weatherPenalties)) {
+                LOG.info("全能型 Demo 早期水路入口可争 roundSignal=true, taskNode={}, selfDistance={}, reason=对手刚切入水路入口且我方仍可抢位，不按普通诱饵降权",
+                        taskNodeId, selfDistance);
+                return false;
+            }
+            return true;
+        }
+        if (!taskNodeId.equals(opponentCurrent)) {
+            return false;
+        }
+        OptionalInt opponentDistance = projectedDistanceToNode(opponent.get(), taskNodeId, weatherPenalties);
+        return opponentDistance.isEmpty() || opponentDistance.getAsInt()
+                <= strategyTables.threshold("taskInterceptionLeadTolerance", 10);
+    }
+
+    private boolean canContestFreshWaterCorridorEntry(JSONObject opponent, String taskNodeId, int selfDistance,
+                                                      Set<String> weatherPenalties) {
+        if (opponent == null || !"MOVING".equals(opponent.getString("state"))
+                || !taskNodeId.equals(safeText(opponent.getString("nextNodeId")))) {
+            return false;
+        }
+        int maxSelfDistance = strategyTables.threshold("earlyWaterCorridorEntryMaxSelfDistance", 30);
+        if (selfDistance <= 0 || selfDistance > maxSelfDistance) {
+            return false;
+        }
+        int progressRound = movingProgressRound(opponent);
+        if (progressRound > strategyTables.threshold("earlyWaterCorridorEntryMaxProgressRound", 4)) {
+            return false;
+        }
+        OptionalInt opponentDistance = projectedDistanceToNode(opponent, taskNodeId, weatherPenalties);
+        if (opponentDistance.isEmpty()) {
+            return false;
+        }
+        int leadTolerance = strategyTables.threshold("earlyWaterCorridorEntryLeadTolerance", 4);
+        return selfDistance <= opponentDistance.getAsInt() + leadTolerance;
+    }
+
+    private int movingProgressRound(JSONObject player) {
+        int progressRound = player.getIntValue("moveProgressRound");
+        if (progressRound > 0) {
+            return progressRound;
+        }
+        int edgeProgressMs = player.getIntValue("edgeProgressMs");
+        if (edgeProgressMs > 0) {
+            return Math.max(1, (edgeProgressMs + 999) / 1000);
+        }
+        return 0;
     }
 
     private boolean isTaskChainRouteContext(JSONObject task, JSONObject inquireData, String taskNodeId) {
@@ -2297,9 +2927,19 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             if (opponentDistance.isEmpty()) {
                 continue;
             }
-            // CLAIM_TASK 是先到先读条的独占对象；对手能在我抵达前读完时，继续绕路只会丢主线节奏。
+            // CLAIM_TASK 是先到先读条的独占对象；同回合完成仍可能触发竞争，只有对手严格早于我方抵达读完才放弃。
             if ("CLAIM_TASK".equals(task.getString("processType"))
-                    && opponentDistance.getAsInt() + processRound <= selfDistance) {
+                    && opponentDistance.getAsInt() + processRound < selfDistance) {
+                OpponentProfile profile = classifyOpponentWithMapContext(opponent, inquireData);
+                if (shouldContestDelayedWaterCorridorEntry(opponent, profile)
+                        && isTaskChainRouteContext(task, inquireData, taskNodeId)
+                        && canContestFreshWaterCorridorEntry(opponent, taskNodeId, selfDistance,
+                        weatherPenalties)) {
+                    LOG.info("全能型 Demo 保留早期水路入口任务 round={}, taskId={}, taskNode={}, selfArrival={}, opponentFinish={}, reason=任务可能被抢但入口本身仍是水路走廊抢位点",
+                            round, task.getString("taskId"), taskNodeId, round + selfDistance,
+                            round + opponentDistance.getAsInt() + processRound);
+                    continue;
+                }
                 if (!suppressSkipLog) {
                     LOG.info("全能型 Demo 跳过会被对手读条抢完的领取任务 round={}, taskId={}, taskNode={}, selfArrival={}, opponentFinish={}",
                             round, task.getString("taskId"), taskNodeId, round + selfDistance,
@@ -2320,6 +2960,17 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             }
         }
         return false;
+    }
+
+    private boolean shouldContestDelayedWaterCorridorEntry(JSONObject opponent, OpponentProfile profile) {
+        if (strategyTables.profileBehaviorEnabled("taskRacePressure", profile)) {
+            return true;
+        }
+        // 只把有明确设卡/攻防余力的控制型对手视作必须争入口；避免普通对手因轻微小队消耗被误判。
+        return profile == OpponentProfile.COMBAT_CONTROLLER
+                && opponent != null
+                && opponent.getIntValue("guardActionPoint")
+                >= strategyTables.threshold("opponentCombatGuardPoint", 3);
     }
 
     private OptionalInt projectedDistanceToNode(JSONObject player, String targetNodeId,
@@ -2343,6 +2994,29 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             }
         }
         return graph.distance(currentNodeId, targetNodeId, weatherPenalties);
+    }
+
+    private OptionalInt projectedDistanceToNodeAllowingBlocked(JSONObject player, String targetNodeId,
+                                                               Set<String> weatherPenalties) {
+        if (player == null || !hasText(targetNodeId)) {
+            return OptionalInt.empty();
+        }
+        String currentNodeId = safeText(player.getString("currentNodeId"));
+        if (!hasText(currentNodeId)) {
+            return OptionalInt.empty();
+        }
+        if (currentNodeId.equals(targetNodeId)) {
+            return OptionalInt.of(0);
+        }
+        String nextNodeId = safeText(player.getString("nextNodeId"));
+        if ("MOVING".equals(player.getString("state")) && hasText(nextNodeId)) {
+            OptionalInt fromNext = graph.distanceAllowingBlocked(nextNodeId, targetNodeId, weatherPenalties);
+            OptionalInt edgeRemaining = movingEdgeRemaining(player, currentNodeId, nextNodeId, weatherPenalties);
+            if (fromNext.isPresent() && edgeRemaining.isPresent()) {
+                return OptionalInt.of(edgeRemaining.getAsInt() + fromNext.getAsInt());
+            }
+        }
+        return graph.distanceAllowingBlocked(currentNodeId, targetNodeId, weatherPenalties);
     }
 
     private OptionalInt movingEdgeRemaining(JSONObject player, String currentNodeId, String nextNodeId,
@@ -2455,7 +3129,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         }
         Optional<JSONObject> opponent = opponentPlayer(playerState, inquireData);
         OpponentProfile profile = opponent.map(strategyTables::classifyOpponent).orElse(null);
-        int contestDominanceAdjustment = contestDominanceIntentAdjustment(profile);
+        int contestDominanceAdjustment = tuning.contestDominanceIntentAdjustment(profile);
         if (contestDominanceAdjustment > 0) {
             return false;
         }
@@ -2492,6 +3166,11 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         if (opponent == null || opponent.getBooleanValue("delivered")) {
             return false;
         }
+        if (baseProfile == OpponentProfile.ADVANCED_FULL_RULES || baseProfile == OpponentProfile.CHAMPION
+                || baseProfile == OpponentProfile.COMBAT_CONTROLLER) {
+            // 水路只是高阶/控制型对手可能使用的手段，不能反过来把画像降级成中阶水路任务型。
+            return false;
+        }
         if (!hasObservedWaterRouteSignal(opponent, inquireData)) {
             return false;
         }
@@ -2517,10 +3196,9 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         if (routeScores.contains("WATER:")) {
             return true;
         }
-        String currentNodeId = safeText(opponent.getString("currentNodeId"));
-        String nextNodeId = safeText(opponent.getString("nextNodeId"));
-        return isWaterOrDockTaskContext(inquireData, currentNodeId)
-                || isWaterOrDockTaskContext(inquireData, nextNodeId);
+        // 只把已经暴露出的路线/得分历史作为画像证据；单次朝码头或水路任务移动，
+        // 仍可能是普通任务竞速，不能过早切换到水路反制而牺牲陆路节奏。
+        return false;
     }
 
     private boolean opponentTargetsActiveWaterTask(JSONObject opponent, JSONObject inquireData) {
@@ -2748,12 +3426,33 @@ public final class AllPurposeDemoAgent implements DemoAgent {
                 : 0;
     }
 
+    private int earlyWaterCorridorContestBonus(JSONObject task, String taskNodeId, int selfDistance,
+                                               JSONObject playerState, JSONObject inquireData,
+                                               Set<String> weatherPenalties) {
+        if (task == null || !"CLAIM_TASK".equals(task.getString("processType"))
+                || !isTaskChainRouteContext(task, inquireData, taskNodeId)) {
+            return 0;
+        }
+        Optional<JSONObject> opponent = opponentPlayer(playerState, inquireData);
+        if (opponent.isEmpty()) {
+            return 0;
+        }
+        OpponentProfile profile = classifyOpponentWithMapContext(opponent.get(), inquireData);
+        if (!shouldContestDelayedWaterCorridorEntry(opponent.get(), profile)
+                || !canContestFreshWaterCorridorEntry(opponent.get(), taskNodeId, selfDistance,
+                weatherPenalties)) {
+            return 0;
+        }
+        // 这是抢“水路入口控制权”的短时战术分，只在对手刚压进码头/水驿且我方还能争时生效。
+        return strategyTables.threshold("earlyWaterCorridorContestBonus", 80);
+    }
+
     private int taskDetourBudget(int taskValue, boolean taskScorePressure, boolean taskRaceOpponentVisible,
                                  OpponentProfile opponentProfile) {
         int contestedTaskAdjustment = taskScorePressure && taskRaceOpponentVisible
                 ? strategyTables.thresholdFor(opponentProfile, "taskDetourContestedAdjustment", 30)
                 : 0;
-        int fastDeliveryAdjustment = fastDeliveryIntentAdjustment() / 2;
+        int fastDeliveryAdjustment = tuning.fastDeliveryIntentAdjustment() / 2;
         int budget;
         if (taskScorePressure && taskValue >= 18) {
             budget = strategyTables.thresholdFor(opponentProfile, "taskDetourPressureHighBudget", 14)
@@ -2783,140 +3482,11 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         return strategyTables.thresholdFor(opponentProfile, "taskDetourNormalMinValue", 24);
     }
 
-    private int taskCapPushIntentAdjustment() {
-        return taskCapPushIntentAdjustment(null);
-    }
-
-    private int taskCapPushIntentAdjustment(OpponentProfile opponentProfile) {
-        return strategyTables.intentBiasFor(opponentProfile, StrategyIntent.TASK_CAP_PUSH)
-                - DEFAULT_TASK_CAP_PUSH_INTENT_BIAS;
-    }
-
-    private int resourceControlIntentAdjustment() {
-        return resourceControlIntentAdjustment(null);
-    }
-
-    private int resourceControlIntentAdjustment(OpponentProfile opponentProfile) {
-        return strategyTables.intentBiasFor(opponentProfile, StrategyIntent.RESOURCE_CONTROL)
-                - DEFAULT_RESOURCE_CONTROL_INTENT_BIAS;
-    }
-
-    private int fastDeliveryIntentAdjustment() {
-        return strategyTables.intentBias(StrategyIntent.FAST_DELIVERY) - DEFAULT_FAST_DELIVERY_INTENT_BIAS;
-    }
-
-    private int freshDeliveryIntentAdjustment() {
-        return strategyTables.intentBias(StrategyIntent.FRESH_DELIVERY) - DEFAULT_FRESH_DELIVERY_INTENT_BIAS;
-    }
-
-    private int guardPressureIntentAdjustment() {
-        return guardPressureIntentAdjustment(null);
-    }
-
-    private int guardPressureIntentAdjustment(OpponentProfile opponentProfile) {
-        return strategyTables.intentBiasFor(opponentProfile, StrategyIntent.GUARD_PRESSURE)
-                - DEFAULT_GUARD_PRESSURE_INTENT_BIAS;
-    }
-
-    private int contestDominanceIntentAdjustment() {
-        return contestDominanceIntentAdjustment(null);
-    }
-
-    private int contestDominanceIntentAdjustment(OpponentProfile opponentProfile) {
-        return strategyTables.intentBiasFor(opponentProfile, StrategyIntent.CONTEST_DOMINANCE)
-                - DEFAULT_CONTEST_DOMINANCE_INTENT_BIAS;
-    }
-
-    private int rushComebackIntentAdjustment() {
-        return rushComebackIntentAdjustment(null);
-    }
-
-    private int rushComebackIntentAdjustment(OpponentProfile opponentProfile) {
-        return strategyTables.intentBiasFor(opponentProfile, StrategyIntent.RUSH_COMEBACK)
-                - DEFAULT_RUSH_COMEBACK_INTENT_BIAS;
-    }
-
-    private int leadProtectIntentAdjustment() {
-        return leadProtectIntentAdjustment(null);
-    }
-
-    private int leadProtectIntentAdjustment(OpponentProfile opponentProfile) {
-        return strategyTables.intentBiasFor(opponentProfile, StrategyIntent.LEAD_PROTECT)
-                - DEFAULT_LEAD_PROTECT_INTENT_BIAS;
-    }
-
-    private int bountyChaseIntentAdjustment() {
-        return bountyChaseIntentAdjustment(null);
-    }
-
-    private int bountyChaseIntentAdjustment(OpponentProfile opponentProfile) {
-        return strategyTables.intentBiasFor(opponentProfile, StrategyIntent.BOUNTY_CHASE)
-                - DEFAULT_BOUNTY_CHASE_INTENT_BIAS;
-    }
-
-    private int rushComebackAdjustedClockRound(boolean likelyBehind) {
-        return rushComebackAdjustedClockRound(likelyBehind, null);
-    }
-
-    private int rushComebackAdjustedClockRound(boolean likelyBehind, OpponentProfile opponentProfile) {
-        int base = strategyTables.threshold("rushDeliveryClockRound", 180);
-        return likelyBehind ? Math.max(0, base - rushComebackIntentAdjustment(opponentProfile)) : base;
-    }
-
-    private int rushComebackAdjustedDistanceCost(boolean likelyBehind) {
-        return rushComebackAdjustedDistanceCost(likelyBehind, null);
-    }
-
-    private int rushComebackAdjustedDistanceCost(boolean likelyBehind, OpponentProfile opponentProfile) {
-        int base = strategyTables.threshold("rushDeliveryDistanceCost", 20);
-        return likelyBehind ? Math.max(1, base - rushComebackIntentAdjustment(opponentProfile) / 6) : base;
-    }
-
     private int leadProtectAdjustedFinishRound(JSONObject playerState, JSONObject inquireData) {
         int base = strategyTables.threshold("forceFinishAfterRound", 430);
         OpponentProfile opponentProfile = opponentProfile(playerState, inquireData);
         return isLikelyAhead(playerState, inquireData)
-                ? Math.max(0, base - leadProtectIntentAdjustment(opponentProfile)) : base;
-    }
-
-    private int bountyDetourBudget(OpponentProfile opponentProfile) {
-        return Math.max(0, strategyTables.thresholdFor(opponentProfile, "bountyDetourBudget", 6)
-                + bountyChaseIntentAdjustment(opponentProfile) / 4
-                - Math.max(0, fastDeliveryIntentAdjustment() / 5));
-    }
-
-    private int guardPressureAdjustedThreshold(String thresholdName, int fallbackValue) {
-        return guardPressureAdjustedThreshold(null, thresholdName, fallbackValue);
-    }
-
-    private int guardPressureAdjustedThreshold(OpponentProfile opponentProfile, String thresholdName,
-                                               int fallbackValue) {
-        return Math.max(0, strategyTables.threshold(thresholdName, fallbackValue)
-                + guardPressureIntentAdjustment(opponentProfile) / 3);
-    }
-
-    private int guardPressureTempoSkipThreshold() {
-        return guardPressureTempoSkipThreshold(null);
-    }
-
-    private int guardPressureTempoSkipThreshold(OpponentProfile opponentProfile) {
-        return Math.max(0, strategyTables.threshold("proactiveGuardTaskLeadThreshold",
-                PROACTIVE_GUARD_TASK_LEAD_THRESHOLD) + guardPressureIntentAdjustment(opponentProfile) / 2);
-    }
-
-    private double freshDeliveryAdjustedThreshold(String thresholdName, int fallbackValue) {
-        double adjusted = strategyTables.threshold(thresholdName, fallbackValue)
-                + freshDeliveryIntentAdjustment() / 5.0D;
-        return Math.max(0.0D, Math.min(100.0D, adjusted));
-    }
-
-    private int resourceControlAdjustedValue(String resourceType) {
-        return resourceControlAdjustedValue(resourceType, null);
-    }
-
-    private int resourceControlAdjustedValue(String resourceType, OpponentProfile opponentProfile) {
-        return Math.max(0, resourceValue(resourceType, opponentProfile)
-                + resourceControlIntentAdjustment(opponentProfile));
+                ? Math.max(0, base - tuning.leadProtectIntentAdjustment(opponentProfile)) : base;
     }
 
     private boolean hasHighValueTaskOpportunity(JSONObject playerState, JSONObject inquireData, int round) {
@@ -2956,7 +3526,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
     private boolean isTaskOpportunityValuable(JSONObject task, int round, int processRound,
                                               OpponentProfile opponentProfile) {
         return taskValue(task, round, processRound, 0, opponentProfile)
-                + taskCapPushIntentAdjustment(opponentProfile) >= taskOpportunityMinValue();
+                + tuning.taskCapPushIntentAdjustment(opponentProfile) >= taskOpportunityMinValue();
     }
 
     private boolean shouldPressTaskScore(JSONObject playerState, JSONObject inquireData, int round) {
@@ -3250,96 +3820,16 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         return Optional.empty();
     }
 
-    private Set<String> weatherPenalties(JSONObject weather) {
-        Set<String> penalties = new HashSet<>();
-        addWeatherPenalties(weather == null ? null : weather.getJSONArray("active"), penalties);
-        addWeatherPenalties(weather == null ? null : weather.getJSONArray("forecast"), penalties);
+    private Set<String> penalizedRouteTypes(JSONObject weather) {
+        return loggedPenalizedRouteTypes(WeatherRouteContext.from(weather, strategyTables, OpponentProfile.UNKNOWN));
+    }
+
+    private Set<String> loggedPenalizedRouteTypes(WeatherRouteContext routeContext) {
+        Set<String> penalties = routeContext.penalizedRouteTypes();
         if (!penalties.isEmpty()) {
             LOG.info("全能型 Demo 天气路线惩罚生效，penalizedRouteTypes={}", penalties);
         }
         return penalties;
-    }
-
-    private Map<String, Integer> routeBiases(JSONObject weather, OpponentProfile opponentProfile) {
-        boolean heavyRain = hasWeatherSignal(weather, "HEAVY_RAIN", "");
-        boolean waterWeather = heavyRain || hasWeatherSignal(weather, "", "WATER");
-        boolean mountainWeather = hasWeatherSignal(weather, "MOUNTAIN_FOG", "")
-                || hasWeatherSignal(weather, "", "MOUNTAIN");
-        Map<String, Integer> biases = new HashMap<>();
-        for (String routeType : ROUTE_BIAS_TYPES) {
-            String canonicalType = canonicalRouteBiasType(routeType);
-            String weatherType = routeBiasWeatherType(canonicalType, heavyRain, waterWeather, mountainWeather);
-            int bias = strategyTables.routeBiasFor(opponentProfile, canonicalType, weatherType);
-            if (bias != 0) {
-                biases.put(routeType, bias);
-            }
-        }
-        return biases;
-    }
-
-    private String canonicalRouteBiasType(String routeType) {
-        if ("OFFICIAL_ROAD".equals(routeType) || "PALACE_ROAD".equals(routeType)) {
-            return "ROAD";
-        }
-        return routeType;
-    }
-
-    private String routeBiasWeatherType(String routeType, boolean heavyRain, boolean waterWeather,
-                                        boolean mountainWeather) {
-        if ("WATER".equals(routeType) && waterWeather) {
-            return "HEAVY_RAIN";
-        }
-        if ("MOUNTAIN".equals(routeType) && mountainWeather) {
-            return "MOUNTAIN_FOG";
-        }
-        if ("ROAD".equals(routeType) && heavyRain) {
-            return "HEAVY_RAIN";
-        }
-        return "CLEAR";
-    }
-
-    private boolean hasWeatherSignal(JSONObject weather, String expectedType, String expectedRegion) {
-        return hasWeatherSignal(weather == null ? null : weather.getJSONArray("active"), expectedType, expectedRegion)
-                || hasWeatherSignal(weather == null ? null : weather.getJSONArray("forecast"),
-                expectedType, expectedRegion);
-    }
-
-    private boolean hasWeatherSignal(JSONArray weatherEvents, String expectedType, String expectedRegion) {
-        if (weatherEvents == null) {
-            return false;
-        }
-        for (int i = 0; i < weatherEvents.size(); i++) {
-            JSONObject weather = weatherEvents.getJSONObject(i);
-            if (weather == null) {
-                continue;
-            }
-            boolean typeMatched = !hasText(expectedType) || expectedType.equals(weather.getString("type"));
-            boolean regionMatched = !hasText(expectedRegion) || expectedRegion.equals(weather.getString("region"));
-            if (typeMatched && regionMatched) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void addWeatherPenalties(JSONArray weatherEvents, Set<String> penalties) {
-        if (weatherEvents == null) {
-            return;
-        }
-        for (int i = 0; i < weatherEvents.size(); i++) {
-            JSONObject weather = weatherEvents.getJSONObject(i);
-            if (weather == null) {
-                continue;
-            }
-            String type = weather.getString("type");
-            String region = weather.getString("region");
-            if ("HEAVY_RAIN".equals(type) || "WATER".equals(region)) {
-                penalties.add("WATER");
-            }
-            if ("MOUNTAIN_FOG".equals(type) || "MOUNTAIN".equals(region)) {
-                penalties.add("MOUNTAIN");
-            }
-        }
     }
 
     private String bestWindowCard(JSONObject playerState) {
@@ -3579,7 +4069,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             return false;
         }
         boolean hasConfiguredDownstream = downstreamNodes != null && !downstreamNodes.isEmpty();
-        Set<String> weatherPenalties = weatherPenalties(inquireData.getJSONObject("weather"));
+        Set<String> weatherPenalties = penalizedRouteTypes(inquireData.getJSONObject("weather"));
         String targetNodeId = playerState.getBooleanValue("verified") ? terminalNodeId : verifyGateNodeId;
         int selfPlayerId = playerState.getIntValue("playerId");
         for (int i = 0; i < players.size(); i++) {
@@ -3682,8 +4172,8 @@ public final class AllPurposeDemoAgent implements DemoAgent {
 
     private int resourceDetourBudget(int resourceValue, OpponentProfile opponentProfile) {
         return Math.max(0, detourBudget(resourceValue, opponentProfile)
-                + resourceControlIntentAdjustment(opponentProfile) / 4
-                - fastDeliveryIntentAdjustment() / 5);
+                + tuning.resourceControlIntentAdjustment(opponentProfile) / 4
+                - tuning.fastDeliveryIntentAdjustment() / 5);
     }
 
     private int resourceValue(String resourceType) {
@@ -4013,12 +4503,15 @@ public final class AllPurposeDemoAgent implements DemoAgent {
 
     private boolean hasClaimTaskFuel(JSONObject playerState) {
         JSONObject resources = playerState == null ? null : playerState.getJSONObject("resources");
+        return totalClaimTaskFuelCount(resources) > 0;
+    }
+
+    private int totalClaimTaskFuelCount(JSONObject resources) {
+        int total = 0;
         for (String resourceType : CLAIM_TASK_FUEL_TYPES) {
-            if (resourceCount(resources, resourceType) > 0) {
-                return true;
-            }
+            total += Math.max(0, resourceCount(resources, resourceType));
         }
-        return false;
+        return total;
     }
 
     private boolean hasClaimTaskFuelStock(JSONObject node) {
@@ -4190,14 +4683,6 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         }
     }
 
-    private JSONObject payloadOrSelf(JSONObject entry) {
-        if (entry == null) {
-            return null;
-        }
-        JSONObject payload = entry.getJSONObject("payload");
-        return payload == null ? entry : payload;
-    }
-
     private String resourceClaimKey(String nodeId, String resourceType) {
         if (!hasText(nodeId) || !hasText(resourceType)) {
             return "";
@@ -4234,39 +4719,6 @@ public final class AllPurposeDemoAgent implements DemoAgent {
 
     private String playerTeam(JSONObject playerState) {
         return firstText(playerState, "camp", "teamId", "campId");
-    }
-
-    private String firstText(JSONObject object, String... keys) {
-        if (object == null || keys == null) {
-            return "";
-        }
-        for (String key : keys) {
-            String value = object.getString(key);
-            if (hasText(value)) {
-                return value;
-            }
-        }
-        return "";
-    }
-
-    private boolean arrayContains(JSONArray values, String value) {
-        if (values == null || !hasText(value)) {
-            return false;
-        }
-        for (int i = 0; i < values.size(); i++) {
-            if (value.equals(values.getString(i))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private String safeText(String value) {
-        return value == null ? "" : value;
-    }
-
-    private boolean hasText(String value) {
-        return value != null && !value.isBlank();
     }
 
     private RoleActionCommand decision(int round, JSONObject playerState, RoleActionCommand action, String reason) {

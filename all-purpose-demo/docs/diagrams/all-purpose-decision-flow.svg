@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 860" width="1440" height="860">
+<style>
+text { font-family: 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Microsoft JhengHei', 'SimHei', sans-serif; fill: #2B2F36; }
+.title { font-size: 28px; font-weight: 700; fill: #111111; }
+.subtitle { font-size: 13px; fill: #666666; }
+.section { font-size: 14px; font-weight: 700; fill: #111111; }
+.card-title { font-size: 17px; font-weight: 700; fill: #111111; }
+.card-sub { font-size: 12px; fill: #666666; }
+.small { font-size: 11px; fill: #666666; }
+.lane { font-size: 13px; font-weight: 700; fill: #111111; }
+</style>
+<defs>
+<marker id="arrow-red" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#CE0E2D"/></marker>
+<marker id="arrow-gray" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#667085"/></marker>
+<marker id="arrow-light" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#A7AFBC"/></marker>
+</defs>
+<rect width="1440" height="860" fill="#FFFFFF"/>
+<rect x="36" y="27" width="5" height="34" fill="#CE0E2D"/>
+<text x="56" y="50" class="title">决策优先级流程</text>
+<text x="56" y="74" class="subtitle">先处理合法性与交付边界，再评估任务、资源和冲突机会，最后回到稳定寻路。</text>
+<line x1="36" y1="96" x2="1404" y2="96" stroke="#ECEFF3" stroke-width="1"/>
+<rect x="72" y="158" width="220" height="140" rx="3" ry="3" fill="#FFFFFF" stroke="#D8DDE3" stroke-width="1.2"/>
+<rect x="72" y="158" width="220" height="4" fill="#CE0E2D"/>
+<rect x="90" y="182" width="30" height="30" rx="2" fill="#CE0E2D"/>
+<text x="105" y="202" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">01</text>
+<text x="136" y="192" class="card-title">生命周期门控</text>
+<text x="136" y="216" class="card-sub">已交付 WAIT</text>
+<text x="136" y="235" class="card-sub">移动中延续 nextNodeId</text>
+<text x="136" y="254" class="card-sub">忙碌中等待结算</text>
+<rect x="342" y="158" width="220" height="140" rx="3" ry="3" fill="#FFFFFF" stroke="#D8DDE3" stroke-width="1.2"/>
+<rect x="342" y="158" width="220" height="4" fill="#CE0E2D"/>
+<rect x="360" y="182" width="30" height="30" rx="2" fill="#CE0E2D"/>
+<text x="375" y="202" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">02</text>
+<text x="406" y="192" class="card-title">站点与交付边界</text>
+<text x="406" y="216" class="card-sub">PROCESS</text>
+<text x="406" y="235" class="card-sub">VERIFY_GATE</text>
+<text x="406" y="254" class="card-sub">DELIVER</text>
+<rect x="612" y="158" width="220" height="140" rx="3" ry="3" fill="#FFFFFF" stroke="#D8DDE3" stroke-width="1.2"/>
+<rect x="612" y="158" width="220" height="4" fill="#CE0E2D"/>
+<rect x="630" y="182" width="30" height="30" rx="2" fill="#CE0E2D"/>
+<text x="645" y="202" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">03</text>
+<text x="676" y="192" class="card-title">当前节点机会</text>
+<text x="676" y="216" class="card-sub">当前任务</text>
+<text x="676" y="235" class="card-sub">当前资源</text>
+<text x="676" y="254" class="card-sub">库存资源使用</text>
+<rect x="882" y="158" width="220" height="140" rx="3" ry="3" fill="#FFFFFF" stroke="#D8DDE3" stroke-width="1.2"/>
+<rect x="882" y="158" width="220" height="4" fill="#CE0E2D"/>
+<rect x="900" y="182" width="30" height="30" rx="2" fill="#CE0E2D"/>
+<text x="915" y="202" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">04</text>
+<text x="946" y="192" class="card-title">冲突与高压动作</text>
+<text x="946" y="216" class="card-sub">设卡/破关/强通</text>
+<text x="946" y="235" class="card-sub">窗口牌/小分队</text>
+<text x="946" y="254" class="card-sub">Rush</text>
+<rect x="1152" y="158" width="220" height="140" rx="3" ry="3" fill="#FFFFFF" stroke="#D8DDE3" stroke-width="1.2"/>
+<rect x="1152" y="158" width="220" height="4" fill="#CE0E2D"/>
+<rect x="1170" y="182" width="30" height="30" rx="2" fill="#CE0E2D"/>
+<text x="1185" y="202" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">05</text>
+<text x="1216" y="192" class="card-title">稳定寻路兜底</text>
+<text x="1216" y="216" class="card-sub">Dijkstra 到验核点/终点</text>
+<text x="1216" y="235" class="card-sub">障碍清理或等待</text>
+<line x1="292" y1="228" x2="342" y2="228" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<line x1="562" y1="228" x2="612" y2="228" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<line x1="832" y1="228" x2="882" y2="228" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<line x1="1102" y1="228" x2="1152" y2="228" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<rect x="72" y="378" width="1298" height="300" fill="#F5F6F8"/>
+<text x="96" y="414" class="section">机会评估矩阵</text>
+<rect x="104" y="444" width="250" height="112" rx="3" ry="3" fill="#ffffff" stroke="#D8DDE3" stroke-width="1.2"/>
+<text x="126" y="478" class="card-title">任务绕路</text>
+<text x="126" y="502" class="card-sub">任务价值 - 绕路成本</text>
+<text x="126" y="521" class="card-sub">对手是否会先完成</text>
+<rect x="394" y="444" width="250" height="112" rx="3" ry="3" fill="#ffffff" stroke="#D8DDE3" stroke-width="1.2"/>
+<text x="416" y="478" class="card-title">资源绕路</text>
+<text x="416" y="502" class="card-sub">资源价值阈值</text>
+<text x="416" y="521" class="card-sub">马、冰鉴、通行燃料</text>
+<rect x="684" y="444" width="250" height="112" rx="3" ry="3" fill="#ffffff" stroke="#D8DDE3" stroke-width="1.2"/>
+<text x="706" y="478" class="card-title">对手画像</text>
+<text x="706" y="502" class="card-sub">任务竞速 / 控制型 / 冠军型</text>
+<text x="706" y="521" class="card-sub">按画像覆盖阈值</text>
+<rect x="974" y="444" width="250" height="112" rx="3" ry="3" fill="#ffffff" stroke="#D8DDE3" stroke-width="1.2"/>
+<text x="996" y="478" class="card-title">恢复记忆</text>
+<text x="996" y="502" class="card-sub">失败动作退避</text>
+<text x="996" y="521" class="card-sub">窗口揭牌模式</text>
+<path d="M 722 298 L 722 378" fill="none" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<rect x="695.0" y="340" width="54" height="20" rx="2" fill="#ffffff"/>
+<text x="722" y="354" class="small" text-anchor="middle">进入评估</text>
+<path d="M 1224 556 L 1224 628 L 1262 628 L 1262 298" fill="none" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<rect x="1163.0" y="606" width="54" height="20" rx="2" fill="#ffffff"/>
+<text x="1190" y="620" class="small" text-anchor="middle">反馈修正</text>
+<rect x="72" y="720" width="1298" height="72" fill="#ffffff" stroke="#D8DDE3" stroke-width="1"/>
+<rect x="72" y="720" width="5" height="72" fill="#CE0E2D"/>
+<text x="98" y="750" class="section">输出约束</text>
+<text x="98" y="774" class="card-sub">每回合最多一个主车队动作；可附加窗口牌和小分队动作；任何非法或不可达场景都回退到 WAIT 或稳定路线。</text>
+<path d="M 1262 298 L 1262 720" fill="none" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<line x1="96" y1="830" x2="130" y2="830" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<text x="144" y="834" class="small">主决策路径</text>
+<line x1="96" y1="854" x2="130" y2="854" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<text x="144" y="858" class="small">机会评估 / 反馈</text>
+</svg>

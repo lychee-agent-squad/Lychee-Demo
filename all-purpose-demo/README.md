@@ -47,6 +47,18 @@ ALL_PURPOSE_STRENGTH=100
 ALL_PURPOSE_CONFIG=/path/to/custom-config.json
 ```
 
+`start.sh` 和 `start.bat` 顶部也内置了同名配置。比赛服务端仍然只需要传 `playerId/host/port` 三个参数；如果要把全能型 demo 切成 L1 或 L2 风格，直接把脚本顶部的 `DEFAULT_ALL_PURPOSE_PROFILE` 改成 `l1`、`l2` 等即可。最终强档也不是代码特例，而是 `DEFAULT_ALL_PURPOSE_PROFILE`、`DEFAULT_ALL_PURPOSE_STRENGTH`、`DEFAULT_ALL_PURPOSE_CONFIG` 三个默认值组合；运行前设置 `ALL_PURPOSE_*` 环境变量仍然会覆盖脚本默认值。
+
+默认冠军形态建议保持：
+
+```text
+DEFAULT_ALL_PURPOSE_PROFILE=winrate
+DEFAULT_ALL_PURPOSE_STRENGTH=
+DEFAULT_ALL_PURPOSE_CONFIG=
+```
+
+其中空的 `DEFAULT_ALL_PURPOSE_STRENGTH` 表示使用 profile preset 自带强度；`winrate` preset 自身就是 100 强度。只有做显式强度覆盖实验时，才把它改成 `100` 或其他数值。
+
 `ALL_PURPOSE_STRENGTH` 只有在显式提供时才覆盖 profile preset。只设置 `ALL_PURPOSE_PROFILE=contest-controller` 会使用控制型 preset 自带强度；设置 `ALL_PURPOSE_PROFILE=contest-controller ALL_PURPOSE_STRENGTH=100` 则表示保留控制型模块/阈值组合，并把运行强度拉到 100。
 
 代码里的 `RuntimeConfig.requestedStrength` 表示命令行或环境变量请求的候选强度；最终生效强度以 `AllPurposeStrategyTables` 解析后的 profile 为准。因此 `ALL_PURPOSE_PROFILE=advanced-full-rules` 且不传 `ALL_PURPOSE_STRENGTH` 时，最终仍是 `advanced-full-rules/95`，不会被候选默认值提升成 100。
@@ -92,15 +104,19 @@ ALL_PURPOSE_CONFIG=/path/to/custom-config.json
 示例：
 
 ```bash
+# 也可以直接改 start.sh 顶部的 DEFAULT_ALL_PURPOSE_* 默认值
 ALL_PURPOSE_PROFILE=l0 target/start.sh 10042 127.0.0.1 30000
 ALL_PURPOSE_PROFILE=baseline-delivery target/start.sh 10042 127.0.0.1 30000
 ALL_PURPOSE_PROFILE=contest-controller ALL_PURPOSE_STRENGTH=75 target/start.sh 10042 127.0.0.1 30000
+ALL_PURPOSE_PROFILE=winrate ALL_PURPOSE_STRENGTH=100 ALL_PURPOSE_CONFIG=/path/to/tuning.json target/start.sh 10042 127.0.0.1 30000
 ```
 
 Windows CMD 示例：
 
 ```bat
 set ALL_PURPOSE_PROFILE=l0
+set ALL_PURPOSE_STRENGTH=100
+set ALL_PURPOSE_CONFIG=C:\path\to\tuning.json
 target\start.bat 10042 127.0.0.1 30000
 ```
 

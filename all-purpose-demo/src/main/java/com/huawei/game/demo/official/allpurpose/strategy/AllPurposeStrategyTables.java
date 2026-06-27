@@ -207,6 +207,13 @@ public final class AllPurposeStrategyTables {
         thresholds.put(normalize("championWaterTempoSkipTaskMaxScore"), 30);
         thresholds.put(normalize("championWaterTempoLockRounds"), 90);
         thresholds.put(normalize("taskGuardThreatDistance"), 28);
+        thresholds.put(normalize("movingGuardDetourGuardTax"), 24);
+        thresholds.put(normalize("earlyWaterCorridorEntryMaxSelfDistance"), 30);
+        thresholds.put(normalize("earlyWaterCorridorEntryMaxProgressRound"), 5);
+        thresholds.put(normalize("earlyWaterCorridorEntryLeadTolerance"), 5);
+        thresholds.put(normalize("lowPressureWaterCorridorEntryMaxProgressRound"), 1);
+        thresholds.put(normalize("earlyWaterCorridorContestBonus"), 80);
+        thresholds.put(normalize("earlyWaterCorridorLockRounds"), 80);
         thresholds.put(normalize("breakGuardMaxGoodFruit"), 2);
         thresholds.put(normalize("forcedPassMinRound"), 120);
         thresholds.put(normalize("forcedPassMinFreshness"), 78);
@@ -735,9 +742,9 @@ public final class AllPurposeStrategyTables {
     private static Map<String, Set<OpponentProfile>> defaultProfileBehaviors() {
         Map<String, Set<OpponentProfile>> behaviors = new HashMap<>();
         Set<OpponentProfile> mediumPressure = Set.of(OpponentProfile.TASK_RACER,
-                OpponentProfile.WATER_TASK_RACER, OpponentProfile.COMBAT_CONTROLLER);
+                OpponentProfile.COMBAT_CONTROLLER);
         Set<OpponentProfile> taskRacePressure = Set.of(OpponentProfile.TASK_RACER,
-                OpponentProfile.ADVANCED_FULL_RULES, OpponentProfile.CHAMPION);
+                OpponentProfile.WATER_TASK_RACER, OpponentProfile.ADVANCED_FULL_RULES, OpponentProfile.CHAMPION);
         behaviors.put(normalize("taskRacePressure"), taskRacePressure);
         behaviors.put(normalize("avoidRemoteWaterTaskChain"), mediumPressure);
         behaviors.put(normalize("penalizeWaterRoute"), mediumPressure);
@@ -748,9 +755,14 @@ public final class AllPurposeStrategyTables {
                 Set.of(OpponentProfile.COMBAT_CONTROLLER, OpponentProfile.ADVANCED_FULL_RULES,
                         OpponentProfile.CHAMPION, OpponentProfile.WATER_TASK_RACER));
         behaviors.put(normalize("waterTempoProtection"),
-                Set.of(OpponentProfile.ADVANCED_FULL_RULES, OpponentProfile.CHAMPION));
+                Set.of(OpponentProfile.WATER_TASK_RACER, OpponentProfile.ADVANCED_FULL_RULES,
+                        OpponentProfile.CHAMPION));
         behaviors.put(normalize("championWaterTaskChain"),
-                Set.of(OpponentProfile.ADVANCED_FULL_RULES, OpponentProfile.CHAMPION));
+                Set.of(OpponentProfile.WATER_TASK_RACER, OpponentProfile.ADVANCED_FULL_RULES,
+                        OpponentProfile.CHAMPION));
+        behaviors.put(normalize("claimTaskFuelClusterReserve"),
+                Set.of(OpponentProfile.WATER_TASK_RACER, OpponentProfile.ADVANCED_FULL_RULES,
+                        OpponentProfile.CHAMPION));
         return behaviors;
     }
 

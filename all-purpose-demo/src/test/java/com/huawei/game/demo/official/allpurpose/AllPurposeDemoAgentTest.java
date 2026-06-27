@@ -49,6 +49,39 @@ class AllPurposeDemoAgentTest {
     }
 
     @Test
+    void movingConvoyReroutesWhenNextNodeBecomesEnemyGuarded() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject response = JSON.parseObject(agent.onInquire(inquireMovingTowardGuardedNodeWithDetour()));
+        JSONArray actions = response.getJSONObject("msg_data").getJSONArray("actions");
+
+        assertThat(actions.getJSONObject(0).getString("action")).isEqualTo("MOVE");
+        assertThat(actions.getJSONObject(0).getString("targetNodeId")).isEqualTo("S08");
+    }
+
+    @Test
+    void movingConvoyKeepsGuardedRouteWhenDetourCostsMoreThanGuardTax() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject response = JSON.parseObject(agent.onInquire(inquireMovingTowardGuardedNodeWithExpensiveDetour()));
+        JSONArray actions = response.getJSONObject("msg_data").getJSONArray("actions");
+
+        assertThat(actions.getJSONObject(0).getString("action")).isEqualTo("MOVE");
+        assertThat(actions.getJSONObject(0).getString("targetNodeId")).isEqualTo("S09");
+    }
+
+    @Test
+    void movingConvoyReroutesAfterMoveBlockedByGuardEvenWhenGuardViewIsMissing() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject response = JSON.parseObject(agent.onInquire(inquireMovingAfterMoveBlockedByGuardWithoutNodeGuard()));
+        JSONArray actions = response.getJSONObject("msg_data").getJSONArray("actions");
+
+        assertThat(actions.getJSONObject(0).getString("action")).isEqualTo("MOVE");
+        assertThat(actions.getJSONObject(0).getString("targetNodeId")).isEqualTo("S08");
+    }
+
+    @Test
     void processDrawRetryLimitBacksOffBeforeRetryingStation() {
         AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
 
@@ -96,7 +129,7 @@ class AllPurposeDemoAgentTest {
     }
 
     @Test
-    void repeatedMirroredGiftDockWindowStopsPayingCards() {
+    void repeatedMirroredGiftDockWindowKeepsContestingByDefault() {
         AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
 
         JSONObject response = JSON.parseObject(agent.onInquire(inquireAfterRepeatedMirroredDockWindowReveal()));
@@ -105,15 +138,16 @@ class AllPurposeDemoAgentTest {
         assertThat(actions.stream()
                 .map(JSONObject.class::cast)
                 .map(action -> action.getString("action")))
-                .doesNotContain("WINDOW_CARD");
+                .contains("WINDOW_CARD");
     }
 
     @Test
-    void configuredMirrorWindowCounterDoesNotDisableDockStopLoss() throws Exception {
+    void configuredConservativeDockWindowStopsPayingCards() throws Exception {
         Path tuningFile = Files.createTempFile("all-purpose-mirror-window-off", ".json");
         Files.writeString(tuningFile, """
                 {
                   "profileBehaviors": {
+                    "conserveDockWindowSpend": ["UNKNOWN", "COMBAT_CONTROLLER"],
                     "counterMirroredWindow": []
                   }
                 }
@@ -215,7 +249,7 @@ class AllPurposeDemoAgentTest {
     }
 
     @Test
-    void remembersMirroredDockWindowRevealAcrossInquires() {
+    void remembersMirroredDockWindowRevealAcrossInquiresWithoutDefaultStopLoss() {
         AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
 
         agent.onInquire(inquireAfterSingleMirroredDockWindowReveal(45, 1, 2));
@@ -225,7 +259,7 @@ class AllPurposeDemoAgentTest {
         assertThat(actions.stream()
                 .map(JSONObject.class::cast)
                 .map(action -> action.getString("action")))
-                .doesNotContain("WINDOW_CARD");
+                .contains("WINDOW_CARD");
     }
 
     @Test
@@ -1655,6 +1689,16 @@ class AllPurposeDemoAgentTest {
     }
 
     @Test
+    void movingConvoyCanUseSpeedRushBeforeGateWhenRushPhaseStarts() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject response = JSON.parseObject(agent.onInquire(inquireMovingBeforeGateDuringRushPhase()));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("RUSH_SPEED");
+    }
+
+    @Test
     void rushComebackIntentBiasCanTriggerEarlierPostGateSpeedRushWhenBehind() throws Exception {
         Path tuningFile = Files.createTempFile("all-purpose-rush-comeback", ".json");
         Files.writeString(tuningFile, """
@@ -1740,6 +1784,38 @@ class AllPurposeDemoAgentTest {
 
         assertThat(action.getString("action")).isEqualTo("MOVE");
         assertThat(action.getString("targetNodeId")).isEqualTo("S07");
+    }
+
+    @Test
+    void earlyWaterEntryContestLockPrefersWaterCorridorAfterProcessedDock() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        agent.onInquire(inquireWithEqualFinishWaterTaskCorridorAndRoadTaskBait());
+        JSONObject followUp = inquireProcessedS04WithReachableS07Task();
+        JSONObject opponent = followUp.getJSONArray("players").getJSONObject(1);
+        opponent.put("name", "competitor-2");
+        opponent.put("playerName", "competitor-2");
+        opponent.put("guardActionPoint", 3);
+        opponent.put("taskScore", 30);
+        followUp.getJSONArray("tasks").add(JSON.parseObject("""
+                {
+                  "taskId": "T_008",
+                  "nodeId": "S05",
+                  "active": true,
+                  "completed": false,
+                  "failed": false,
+                  "processType": "CLAIM_TASK",
+                  "processRound": 4,
+                  "score": 30,
+                  "routeBucket": "WATER",
+                  "expireRound": 320
+                }
+                """));
+        JSONObject response = JSON.parseObject(agent.onInquire(followUp));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("MOVE");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S05");
     }
 
     @Test
@@ -1862,6 +1938,129 @@ class AllPurposeDemoAgentTest {
 
         assertThat(action.getString("action")).isEqualTo("MOVE");
         assertThat(action.getString("targetNodeId")).isNotEqualTo("S07");
+    }
+
+    @Test
+    void mediumTaskOpponentStopLossSuppressesRemoteTaskDetourAfterSafetyScore() throws Exception {
+        Path tuningFile = Files.createTempFile("all-purpose-medium-stop-loss", ".json");
+        Files.writeString(tuningFile, """
+                {
+                  "thresholds": {
+                    "mediumOpponentTaskStopScore": 90,
+                    "mediumOpponentTaskStopRound": 200,
+                    "mediumOpponentTaskStopFreshness": 90,
+                    "mediumOpponentPenalizeWaterRoute": 0,
+                    "taskDetourHighBudget": 60,
+                    "taskDetourMediumBudget": 60,
+                    "taskDetourLowBudget": 60,
+                    "postProcessTaskDetourBudget": 80
+                  },
+                  "profileBehaviors": {
+                    "protectTempoInsteadOfCurrentTask": ["TASK_RACER", "WATER_TASK_RACER"],
+                    "avoidRemoteWaterTaskChain": []
+                  }
+                }
+                """);
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1,
+                AllPurposeStrategyTables.load(tuningFile.toString(), "winrate", 100));
+
+        JSONObject response = JSON.parseObject(agent.onInquire(
+                inquireProcessedS04WithMediumTaskOpponentAndSafetyScore()));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("MOVE");
+        assertThat(action.getString("targetNodeId")).isNotEqualTo("S06");
+    }
+
+    @Test
+    void stopLossContinuesCurrentMoveInsteadOfRetreatingFromPredictedGuard() throws Exception {
+        Path tuningFile = Files.createTempFile("all-purpose-medium-moving-stop-loss", ".json");
+        Files.writeString(tuningFile, """
+                {
+                  "thresholds": {
+                    "mediumOpponentTaskStopScore": 90,
+                    "mediumOpponentTaskStopRound": 200,
+                    "mediumOpponentTaskStopFreshness": 90,
+                    "predictedGuardHoldMinRound": 180
+                  },
+                  "profileBehaviors": {
+                    "protectTempoInsteadOfCurrentTask": ["TASK_RACER", "WATER_TASK_RACER"],
+                    "avoidRemoteWaterTaskChain": []
+                  }
+                }
+                """);
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1,
+                AllPurposeStrategyTables.load(tuningFile.toString(), "winrate", 100));
+
+        JSONObject inquire = inquireMovingS07ToGuardedS09InStopLoss();
+        JSONObject response = JSON.parseObject(agent.onInquire(inquire));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("MOVE");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S09");
+    }
+
+    @Test
+    void blockedDeliveryRouteStillCountsAsTempoPressureForMovingStopLoss() throws Exception {
+        Path tuningFile = Files.createTempFile("all-purpose-blocked-tempo-stop-loss", ".json");
+        Files.writeString(tuningFile, """
+                {
+                  "thresholds": {
+                    "mediumOpponentTaskStopScore": 90,
+                    "mediumOpponentTaskStopRound": 260,
+                    "mediumOpponentTaskStopFreshness": 90
+                  },
+                  "profileBehaviors": {
+                    "protectTempoInsteadOfCurrentTask": ["TASK_RACER", "WATER_TASK_RACER"],
+                    "avoidRemoteWaterTaskChain": []
+                  }
+                }
+                """);
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1,
+                AllPurposeStrategyTables.load(tuningFile.toString(), "winrate", 100));
+
+        JSONObject response = JSON.parseObject(agent.onInquire(
+                inquireMovingS07ToGuardedS09WithBlockedDeliveryPressure()));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("MOVE");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S09");
+    }
+
+    @Test
+    void advancedOpponentStillAllowsRemoteTaskPressureAtSameTaskScore() throws Exception {
+        Path tuningFile = Files.createTempFile("all-purpose-medium-stop-loss-advanced", ".json");
+        Files.writeString(tuningFile, """
+                {
+                  "thresholds": {
+                    "mediumOpponentTaskStopScore": 90,
+                    "mediumOpponentTaskStopRound": 200,
+                    "mediumOpponentTaskStopFreshness": 90,
+                    "mediumOpponentPenalizeWaterRoute": 0,
+                    "taskDetourHighBudget": 60,
+                    "taskDetourMediumBudget": 60,
+                    "taskDetourLowBudget": 60,
+                    "postProcessTaskDetourBudget": 80
+                  },
+                  "profileBehaviors": {
+                    "protectTempoInsteadOfCurrentTask": ["TASK_RACER", "WATER_TASK_RACER"],
+                    "avoidRemoteWaterTaskChain": []
+                  }
+                }
+                """);
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1,
+                AllPurposeStrategyTables.load(tuningFile.toString(), "winrate", 100));
+
+        JSONObject inquire = inquireProcessedS04WithChampionDeepWaterTaskChain();
+        inquire.put("round", 180);
+        JSONObject self = inquire.getJSONArray("players").getJSONObject(0);
+        self.put("taskScore", 90);
+        self.put("freshness", 82.0D);
+        JSONObject response = JSON.parseObject(agent.onInquire(inquire));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("MOVE");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S07");
     }
 
     @Test
@@ -2071,6 +2270,42 @@ class AllPurposeDemoAgentTest {
 
         assertThat(action.getString("action")).isEqualTo("MOVE");
         assertThat(action.getString("targetNodeId")).isEqualTo("S03");
+    }
+
+    @Test
+    void genericOpponentJustEnteringWaterCorridorCanBeContestedWithoutNameHint() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject inquire = inquireWithGenericOpponentJustEnteringWaterTaskCorridor();
+        JSONObject response = JSON.parseObject(agent.onInquire(inquire));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("MOVE");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S04");
+    }
+
+    @Test
+    void equalFinishClaimTaskCanStillBeContestedAtWaterEntry() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject inquire = inquireWithEqualFinishWaterTaskCorridor();
+        JSONObject response = JSON.parseObject(agent.onInquire(inquire));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("MOVE");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S04");
+    }
+
+    @Test
+    void earlyWaterEntryContestOutranksRoadTaskBaitAgainstCombatProfile() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject inquire = inquireWithEqualFinishWaterTaskCorridorAndRoadTaskBait();
+        JSONObject response = JSON.parseObject(agent.onInquire(inquire));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("MOVE");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S04");
     }
 
     @Test
@@ -2391,6 +2626,30 @@ class AllPurposeDemoAgentTest {
     }
 
     @Test
+    void reservesLastHorseForMidgameClaimTaskClusterEvenWhenOpponentWinsCurrentTask() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject inquire = inquireAtS07WithSnipedFuelTask();
+        inquire.put("round", 178);
+        JSONObject player = inquire.getJSONArray("players").getJSONObject(0);
+        player.put("taskScore", 90);
+        JSONObject opponent = inquire.getJSONArray("players").getJSONObject(1);
+        opponent.put("name", "unknown-runner-2");
+        opponent.put("playerName", "unknown-runner-2");
+        opponent.put("taskScore", 120);
+        opponent.put("mainRoute", "WATER");
+        opponent.put("waterRounds", 80);
+        opponent.put("currentEdgeCost", 44);
+        opponent.put("moveProgressRound", 30);
+        opponent.put("routeTaskScore", "WATER:60|ROAD:60");
+        inquire.getJSONArray("tasks").getJSONObject(0).remove("requiredResourceTypes");
+        JSONObject response = JSON.parseObject(agent.onInquire(inquire));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isNotEqualTo("USE_RESOURCE");
+    }
+
+    @Test
     void chipsHighDefenseKeyGuardInsteadOfPayingHugeForcedPassTax() {
         AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
 
@@ -2400,6 +2659,47 @@ class AllPurposeDemoAgentTest {
         assertThat(action.getString("action")).isEqualTo("BREAK_GUARD");
         assertThat(action.getString("targetNodeId")).isEqualTo("S10");
         assertThat(action.getIntValue("goodFruit")).isEqualTo(2);
+    }
+
+    @Test
+    void waitsBeforeEnteringEdgeWhenOpponentLikelySetsGuardOnNextHop() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject response = JSON.parseObject(agent.onInquire(inquireBeforePredictedGuardOnNextHop()));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("WAIT");
+    }
+
+    @Test
+    void waitsBeforeChasingOpponentOnSameEdgeToLikelyGuardNode() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject response = JSON.parseObject(agent.onInquire(inquireBeforeSameEdgePredictedGuardOnNextHop()));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("WAIT");
+    }
+
+    @Test
+    void taskPressureDetourWaitsBeforeLikelyGuardedSameEdgeTaskNode() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject response = JSON.parseObject(agent.onInquire(inquireBeforeTaskPressureSameEdgePredictedGuard()));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("WAIT");
+    }
+
+    @Test
+    void activeEnemyGuardBeforeDeliveryOutranksCurrentResourceClaim() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject response = JSON.parseObject(agent.onInquire(inquireBeforeHighDefenseKeyGuardWithCurrentResource()));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("BREAK_GUARD");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S10");
     }
 
     @Test
@@ -2455,10 +2755,11 @@ class AllPurposeDemoAgentTest {
     }
 
     @Test
-    void waterTaskRacerProfileBreaksGuardInOneAttackWhenBehaviorIsObserved() {
+    void waterTaskRacerProfileBreaksGuardWithServerLegalFruitLimitWhenBehaviorIsObserved() {
         AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
 
         JSONObject inquire = inquireBeforeHighDefenseKeyGuard();
+        inquire.getJSONArray("players").getJSONObject(0).put("badFruit", 1);
         JSONObject opponent = inquire.getJSONArray("players").getJSONObject(1);
         opponent.put("name", "competitor-2");
         opponent.put("playerName", "competitor-2");
@@ -2472,7 +2773,49 @@ class AllPurposeDemoAgentTest {
 
         assertThat(action.getString("action")).isEqualTo("BREAK_GUARD");
         assertThat(action.getString("targetNodeId")).isEqualTo("S10");
-        assertThat(action.getIntValue("goodFruit")).isEqualTo(3);
+        assertThat(action.getIntValue("goodFruit")).isEqualTo(2);
+        assertThat(action.getIntValue("badFruit")).isEqualTo(1);
+    }
+
+    @Test
+    void taskRacerProfileBreaksHighDefenseKeyGuardWithServerLegalFruitLimitWhenConfigured() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject inquire = inquireBeforeHighDefenseKeyGuard();
+        inquire.getJSONArray("players").getJSONObject(0).put("badFruit", 1);
+        JSONObject opponent = inquire.getJSONArray("players").getJSONObject(1);
+        opponent.put("name", "competitor-2");
+        opponent.put("playerName", "competitor-2");
+        opponent.put("taskScore", 150);
+        opponent.put("mainRoute", "ROAD");
+        opponent.put("routeTaskScore", "ROAD:150");
+        JSONObject response = JSON.parseObject(agent.onInquire(inquire));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("BREAK_GUARD");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S10");
+        assertThat(action.getIntValue("goodFruit")).isEqualTo(2);
+        assertThat(action.getIntValue("badFruit")).isEqualTo(1);
+    }
+
+    @Test
+    void taskRacerProfileCapsConfiguredBreakGuardGoodFruitAtServerLimitWhenBadFruitIsEmpty() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject inquire = inquireBeforeHighDefenseKeyGuard();
+        JSONObject opponent = inquire.getJSONArray("players").getJSONObject(1);
+        opponent.put("name", "competitor-2");
+        opponent.put("playerName", "competitor-2");
+        opponent.put("taskScore", 150);
+        opponent.put("mainRoute", "ROAD");
+        opponent.put("routeTaskScore", "ROAD:150");
+        JSONObject response = JSON.parseObject(agent.onInquire(inquire));
+        JSONObject action = response.getJSONObject("msg_data").getJSONArray("actions").getJSONObject(0);
+
+        assertThat(action.getString("action")).isEqualTo("BREAK_GUARD");
+        assertThat(action.getString("targetNodeId")).isEqualTo("S10");
+        assertThat(action.getIntValue("goodFruit")).isEqualTo(2);
+        assertThat(action.getIntValue("badFruit")).isZero();
     }
 
     @Test
@@ -3097,6 +3440,79 @@ class AllPurposeDemoAgentTest {
         inquire.getJSONArray("edges").getJSONObject(0).put("distance", terminalDistance);
         inquire.getJSONArray("players").getJSONObject(0).put("freshness", freshness);
         return inquire;
+    }
+
+    private static JSONObject inquireMovingBeforeGateDuringRushPhase() {
+        return JSON.parseObject("""
+                {
+                  "matchId": "M-MOVING-RUSH-BEFORE-GATE",
+                  "round": 450,
+                  "phase": "RUSH",
+                  "weather": {
+                    "active": [],
+                    "forecast": []
+                  },
+                  "nodes": [
+                    {
+                      "nodeId": "S13",
+                      "nodeType": "PALACE_STATION",
+                      "hasObstacle": false,
+                      "terminal": false
+                    },
+                    {
+                      "nodeId": "S14",
+                      "nodeType": "GATE",
+                      "processType": "VERIFY",
+                      "hasObstacle": false,
+                      "terminal": false
+                    },
+                    {
+                      "nodeId": "S15",
+                      "nodeType": "FINISH",
+                      "hasObstacle": false,
+                      "terminal": true
+                    }
+                  ],
+                  "edges": [
+                    {
+                      "fromNodeId": "S13",
+                      "toNodeId": "S14",
+                      "distance": 80,
+                      "routeType": "ROAD",
+                      "bidirectional": true
+                    },
+                    {
+                      "fromNodeId": "S14",
+                      "toNodeId": "S15",
+                      "distance": 10,
+                      "routeType": "ROAD",
+                      "bidirectional": true
+                    }
+                  ],
+                  "tasks": [],
+                  "players": [
+                    {
+                      "playerId": 1,
+                      "teamId": "RED",
+                      "state": "MOVING",
+                      "currentNodeId": "S13",
+                      "nextNodeId": "S14",
+                      "verified": false,
+                      "delivered": false,
+                      "freshness": 90.0,
+                      "goodFruit": 90,
+                      "badFruit": 0,
+                      "taskScore": 90,
+                      "guardActionPoint": 4,
+                      "squadAvailable": 8,
+                      "rushTacticUsedCount": 0,
+                      "resources": {},
+                      "buffs": []
+                    }
+                  ],
+                  "contests": []
+                }
+                """);
     }
 
     private static void addScoreLeadOpponent(JSONObject inquire) {
@@ -4137,6 +4553,133 @@ class AllPurposeDemoAgentTest {
         opponent.put("delivered", true);
         opponent.put("taskScore", 0);
         opponent.put("guardActionPoint", 0);
+        return inquire;
+    }
+
+    private static JSONObject inquireProcessedS04WithMediumTaskOpponentAndSafetyScore() {
+        JSONObject inquire = inquireProcessedS04WithReachableS07Task();
+        inquire.put("round", 320);
+        inquire.getJSONArray("nodes").add(JSON.parseObject("""
+                {
+                  "nodeId": "S06",
+                  "nodeType": "STATION",
+                  "hasObstacle": false,
+                  "resourceStock": {}
+                }
+                """));
+        inquire.getJSONArray("edges").add(JSON.parseObject("""
+                {
+                  "edgeId": "E-S04-S06",
+                  "fromNodeId": "S04",
+                  "toNodeId": "S06",
+                  "distance": 10,
+                  "routeType": "BRANCH",
+                  "bidirectional": true
+                }
+                """));
+        JSONObject task = inquire.getJSONArray("tasks").getJSONObject(0);
+        task.put("nodeId", "S06");
+        task.put("score", 50);
+        JSONObject self = inquire.getJSONArray("players").getJSONObject(0);
+        self.put("taskScore", 90);
+        self.put("freshness", 82.0D);
+        JSONObject opponent = inquire.getJSONArray("players").getJSONObject(1);
+        opponent.put("name", "unknown-runner");
+        opponent.put("playerName", "unknown-runner");
+        opponent.put("state", "MOVING");
+        opponent.put("currentNodeId", "S04");
+        opponent.put("nextNodeId", "S05");
+        opponent.put("taskScore", 90);
+        opponent.put("guardActionPoint", 1);
+        opponent.put("resources", new JSONObject());
+        opponent.put("squadAvailable", 8);
+        opponent.put("squadInFlight", 0);
+        return inquire;
+    }
+
+    private static JSONObject inquireMovingS07ToGuardedS09InStopLoss() {
+        JSONObject inquire = inquireProcessedS04WithReachableS07Task();
+        inquire.put("round", 260);
+        JSONObject s09 = inquire.getJSONArray("nodes").stream()
+                .map(JSONObject.class::cast)
+                .filter(node -> "S09".equals(node.getString("nodeId")))
+                .findFirst()
+                .orElseThrow();
+        s09.put("guard", JSON.parseObject("""
+                {
+                  "active": true,
+                  "ownerTeamId": "RED",
+                  "defense": 2
+                }
+                """));
+        inquire.getJSONArray("edges").add(JSON.parseObject("""
+                {
+                  "edgeId": "E-S07-S05",
+                  "fromNodeId": "S07",
+                  "toNodeId": "S05",
+                  "distance": 64,
+                  "routeType": "BRANCH",
+                  "bidirectional": true
+                }
+                """));
+        JSONObject self = inquire.getJSONArray("players").getJSONObject(0);
+        self.put("state", "MOVING");
+        self.put("currentNodeId", "S07");
+        self.put("nextNodeId", "S09");
+        self.put("taskScore", 90);
+        self.put("freshness", 94.4D);
+        JSONObject opponent = inquire.getJSONArray("players").getJSONObject(1);
+        opponent.put("name", "unknown-runner");
+        opponent.put("playerName", "unknown-runner");
+        opponent.put("state", "MOVING");
+        opponent.put("currentNodeId", "S09");
+        opponent.put("nextNodeId", "S10");
+        opponent.put("taskScore", 90);
+        opponent.put("guardActionPoint", 1);
+        return inquire;
+    }
+
+    private static JSONObject inquireMovingS07ToGuardedS09WithBlockedDeliveryPressure() {
+        JSONObject inquire = inquireMovingS07ToGuardedS09InStopLoss();
+        inquire.put("round", 232);
+        JSONObject self = inquire.getJSONArray("players").getJSONObject(0);
+        self.put("taskScore", 120);
+        self.put("freshness", 96.0D);
+        JSONObject opponent = inquire.getJSONArray("players").getJSONObject(1);
+        opponent.put("state", "PROCESSING");
+        opponent.put("currentNodeId", "S09");
+        opponent.put("nextNodeId", "");
+        opponent.put("taskScore", 60);
+        inquire.getJSONArray("edges").removeIf(edge ->
+                "E-S09-S14".equals(((JSONObject) edge).getString("edgeId")));
+        JSONObject s10 = JSON.parseObject("""
+                {
+                  "nodeId": "S10",
+                  "nodeType": "KEY_PASS",
+                  "hasObstacle": true
+                }
+                """);
+        inquire.getJSONArray("nodes").add(s10);
+        inquire.getJSONArray("edges").add(JSON.parseObject("""
+                {
+                  "edgeId": "E-S09-S10",
+                  "fromNodeId": "S09",
+                  "toNodeId": "S10",
+                  "distance": 36,
+                  "routeType": "ROAD",
+                  "bidirectional": true
+                }
+                """));
+        inquire.getJSONArray("edges").add(JSON.parseObject("""
+                {
+                  "edgeId": "E-S10-S14",
+                  "fromNodeId": "S10",
+                  "toNodeId": "S14",
+                  "distance": 40,
+                  "routeType": "ROAD",
+                  "bidirectional": true
+                }
+                """));
         return inquire;
     }
 
@@ -5995,6 +6538,96 @@ class AllPurposeDemoAgentTest {
                 """);
     }
 
+    private static JSONObject inquireWithGenericOpponentJustEnteringWaterTaskCorridor() {
+        JSONObject inquire = inquireWithTaskRacerFinishingClaimTaskBeforeArrival();
+        inquire.put("matchId", "M-GENERIC-WATER-CORRIDOR-ENTRY");
+        JSONObject opponent = inquire.getJSONArray("players").getJSONObject(1);
+        opponent.put("name", "competitor-2");
+        opponent.put("playerName", "competitor-2");
+        opponent.put("moveProgressRound", 0);
+        opponent.put("taskScore", 0);
+        opponent.put("guardActionPoint", 1);
+        opponent.put("squadAvailable", 8);
+        opponent.put("squadInFlight", 0);
+        JSONObject waterTask = inquire.getJSONArray("tasks").getJSONObject(0);
+        waterTask.put("routeBucket", "WATER");
+        inquire.getJSONArray("nodes").getJSONObject(2).put("nodeType", "DOCK");
+        return inquire;
+    }
+
+    private static JSONObject inquireWithEqualFinishWaterTaskCorridor() {
+        JSONObject inquire = inquireWithGenericOpponentJustEnteringWaterTaskCorridor();
+        inquire.put("matchId", "M-EQUAL-FINISH-WATER-CORRIDOR");
+        JSONObject opponent = inquire.getJSONArray("players").getJSONObject(1);
+        opponent.put("currentEdgeCost", 28);
+        opponent.put("moveProgressRound", 4);
+        opponent.put("guardActionPoint", 3);
+        return inquire;
+    }
+
+    private static JSONObject inquireWithEqualFinishWaterTaskCorridorAndRoadTaskBait() {
+        JSONObject inquire = inquireWithEqualFinishWaterTaskCorridor();
+        inquire.put("matchId", "M-EQUAL-FINISH-WATER-CORRIDOR-ROAD-BAIT");
+        inquire.getJSONArray("players").getJSONObject(1).put("moveProgressRound", 5);
+        inquire.getJSONArray("tasks").add(JSON.parseObject("""
+                {
+                  "taskId": "T_001",
+                  "nodeId": "S03",
+                  "active": true,
+                  "completed": false,
+                  "failed": false,
+                  "processType": "PASS_NODE",
+                  "processRound": 3,
+                  "score": 30,
+                  "routeBucket": "ROAD",
+                  "expireRound": 221
+                }
+                """));
+        inquire.getJSONArray("nodes").add(JSON.parseObject("""
+                {
+                  "nodeId": "S07",
+                  "nodeType": "STATION",
+                  "hasObstacle": false,
+                  "resourceStock": {}
+                }
+                """));
+        inquire.getJSONArray("edges").add(JSON.parseObject("""
+                {
+                  "edgeId": "E-S03-S07",
+                  "fromNodeId": "S03",
+                  "toNodeId": "S07",
+                  "distance": 54,
+                  "routeType": "ROAD",
+                  "bidirectional": true
+                }
+                """));
+        inquire.getJSONArray("edges").add(JSON.parseObject("""
+                {
+                  "edgeId": "E-S07-S09",
+                  "fromNodeId": "S07",
+                  "toNodeId": "S09",
+                  "distance": 46,
+                  "routeType": "ROAD",
+                  "bidirectional": true
+                }
+                """));
+        inquire.getJSONArray("tasks").add(JSON.parseObject("""
+                {
+                  "taskId": "T_004",
+                  "nodeId": "S07",
+                  "active": true,
+                  "completed": false,
+                  "failed": false,
+                  "processType": "STATION_PROCESS",
+                  "processRound": 4,
+                  "score": 30,
+                  "routeBucket": "ROAD",
+                  "expireRound": 210
+                }
+                """));
+        return inquire;
+    }
+
     private static JSONObject inquireAtS02WithCloserRoadAndWaterTask() {
         return JSON.parseObject("""
                 {
@@ -6642,6 +7275,86 @@ class AllPurposeDemoAgentTest {
                 """);
     }
 
+    private static JSONObject inquireBeforePredictedGuardOnNextHop() {
+        JSONObject inquire = inquireBeforeHighDefenseKeyGuard();
+        inquire.put("round", 240);
+        JSONArray nodes = inquire.getJSONArray("nodes");
+        JSONObject guard = nodes.getJSONObject(1).getJSONObject("guard");
+        guard.put("active", false);
+        guard.put("defense", 0);
+        nodes.add(JSON.parseObject("""
+                {
+                  "nodeId": "S08",
+                  "nodeType": "BRANCH",
+                  "hasObstacle": false,
+                  "resourceStock": {}
+                }
+                """));
+        inquire.getJSONArray("edges").add(JSON.parseObject("""
+                {
+                  "edgeId": "E-S08-S10",
+                  "fromNodeId": "S08",
+                  "toNodeId": "S10",
+                  "distance": 60,
+                  "routeType": "BRANCH",
+                  "bidirectional": true
+                }
+                """));
+        JSONObject opponent = inquire.getJSONArray("players").getJSONObject(1);
+        opponent.put("state", "MOVING");
+        opponent.put("currentNodeId", "S08");
+        opponent.put("nextNodeId", "S10");
+        opponent.put("currentEdgeCost", 60);
+        opponent.put("moveProgressRound", 52);
+        opponent.put("taskScore", 180);
+        opponent.put("waterRounds", 100);
+        opponent.put("mainRoute", "WATER");
+        opponent.put("routeTaskScore", "WATER:180");
+        return inquire;
+    }
+
+    private static JSONObject inquireBeforeSameEdgePredictedGuardOnNextHop() {
+        JSONObject inquire = inquireBeforePredictedGuardOnNextHop();
+        JSONObject opponent = inquire.getJSONArray("players").getJSONObject(1);
+        opponent.put("state", "MOVING");
+        opponent.put("currentNodeId", "S09");
+        opponent.put("nextNodeId", "S10");
+        opponent.put("progress", 0.13D);
+        opponent.put("currentEdgeCost", 55);
+        opponent.put("moveProgressRound", 7);
+        return inquire;
+    }
+
+    private static JSONObject inquireBeforeTaskPressureSameEdgePredictedGuard() {
+        JSONObject inquire = inquireBeforeSameEdgePredictedGuardOnNextHop();
+        inquire.getJSONArray("tasks").add(JSON.parseObject("""
+                {
+                  "taskId": "T_S10_PRESSURE",
+                  "nodeId": "S10",
+                  "active": true,
+                  "completed": false,
+                  "failed": false,
+                  "processType": "PASS_NODE",
+                  "processRound": 3,
+                  "routeBucket": "ROAD",
+                  "score": 30,
+                  "expireRound": 400
+                }
+                """));
+        return inquire;
+    }
+
+    private static JSONObject inquireBeforeHighDefenseKeyGuardWithCurrentResource() {
+        JSONObject inquire = inquireBeforeHighDefenseKeyGuard();
+        inquire.getJSONArray("nodes").getJSONObject(0)
+                .put("resourceStock", JSON.parseObject("""
+                        {
+                          "OFFICIAL_PERMIT": 1
+                        }
+                        """));
+        return inquire;
+    }
+
     private static JSONObject inquireAtS11WithLateCurrentTaskAgainst(String opponentName) {
         return JSON.parseObject("""
                 {
@@ -6819,5 +7532,164 @@ class AllPurposeDemoAgentTest {
                   "contests": []
                 }
                 """);
+    }
+
+    private static JSONObject inquireMovingTowardGuardedNodeWithDetour() {
+        return JSON.parseObject("""
+                {
+                  "matchId": "M-MOVING-GUARD-DETOUR",
+                  "round": 236,
+                  "weather": {
+                    "active": [],
+                    "forecast": []
+                  },
+                  "nodes": [
+                    {
+                      "nodeId": "S07",
+                      "hasObstacle": false
+                    },
+                    {
+                      "nodeId": "S08",
+                      "hasObstacle": false
+                    },
+                    {
+                      "nodeId": "S09",
+                      "hasObstacle": false,
+                      "guard": {
+                        "active": true,
+                        "ownerTeamId": "BLUE",
+                        "defense": 4
+                      }
+                    },
+                    {
+                      "nodeId": "S10",
+                      "hasObstacle": false
+                    },
+                    {
+                      "nodeId": "S14",
+                      "nodeType": "GATE",
+                      "hasObstacle": false
+                    }
+                  ],
+                  "edges": [
+                    {
+                      "edgeId": "E-S07-S09",
+                      "fromNodeId": "S07",
+                      "toNodeId": "S09",
+                      "distance": 46,
+                      "routeType": "ROAD",
+                      "bidirectional": true
+                    },
+                    {
+                      "edgeId": "E-S07-S08",
+                      "fromNodeId": "S07",
+                      "toNodeId": "S08",
+                      "distance": 42,
+                      "routeType": "MOUNTAIN",
+                      "bidirectional": true
+                    },
+                    {
+                      "edgeId": "E-S08-S10",
+                      "fromNodeId": "S08",
+                      "toNodeId": "S10",
+                      "distance": 46,
+                      "routeType": "BRANCH",
+                      "bidirectional": true
+                    },
+                    {
+                      "edgeId": "E-S10-S14",
+                      "fromNodeId": "S10",
+                      "toNodeId": "S14",
+                      "distance": 80,
+                      "routeType": "ROAD",
+                      "bidirectional": true
+                    }
+                  ],
+                  "players": [
+                    {
+                      "playerId": 1,
+                      "teamId": "RED",
+                      "name": "all-purpose-1",
+                      "state": "MOVING",
+                      "currentNodeId": "S07",
+                      "nextNodeId": "S09",
+                      "verified": false,
+                      "delivered": false,
+                      "freshness": 90.0,
+                      "goodFruit": 96,
+                      "badFruit": 1,
+                      "guardActionPoint": 3,
+                      "taskScore": 120,
+                      "resources": {},
+                      "buffs": []
+                    },
+                    {
+                      "playerId": 2,
+                      "teamId": "BLUE",
+                      "name": "guard-controller-2",
+                      "state": "IDLE",
+                      "currentNodeId": "S09",
+                      "nextNodeId": "",
+                      "verified": false,
+                      "delivered": false,
+                      "freshness": 88.0,
+                      "goodFruit": 92,
+                      "badFruit": 1,
+                      "guardActionPoint": 2,
+                      "taskScore": 180,
+                      "resources": {},
+                      "buffs": []
+                    }
+                  ],
+                  "tasks": [],
+                  "contests": []
+                }
+                """);
+    }
+
+    private static JSONObject inquireMovingTowardGuardedNodeWithExpensiveDetour() {
+        JSONObject inquire = inquireMovingTowardGuardedNodeWithDetour();
+        inquire.put("matchId", "M-MOVING-GUARD-EXPENSIVE-DETOUR");
+        JSONArray edges = inquire.getJSONArray("edges");
+        for (int i = 0; i < edges.size(); i++) {
+            JSONObject edge = edges.getJSONObject(i);
+            if ("E-S07-S08".equals(edge.getString("edgeId"))
+                    || "E-S08-S10".equals(edge.getString("edgeId"))) {
+                edge.put("distance", 90);
+            }
+        }
+        edges.add(JSON.parseObject("""
+                {
+                  "edgeId": "E-S09-S10",
+                  "fromNodeId": "S09",
+                  "toNodeId": "S10",
+                  "distance": 40,
+                  "routeType": "ROAD",
+                  "bidirectional": true
+                }
+                """));
+        return inquire;
+    }
+
+    private static JSONObject inquireMovingAfterMoveBlockedByGuardWithoutNodeGuard() {
+        JSONObject inquire = inquireMovingTowardGuardedNodeWithDetour();
+        inquire.put("matchId", "M-MOVING-GUARD-BLOCKED-MEMORY");
+        inquire.getJSONArray("nodes").stream()
+                .map(JSONObject.class::cast)
+                .filter(node -> "S09".equals(node.getString("nodeId")))
+                .findFirst()
+                .orElseThrow()
+                .remove("guard");
+        inquire.put("actionResults", JSON.parseArray("""
+                [
+                  {
+                    "playerId": 1,
+                    "accepted": false,
+                    "action": "MOVE",
+                    "errorCode": "MOVE_BLOCKED_BY_GUARD"
+                  }
+                ]
+                """));
+        return inquire;
     }
 }

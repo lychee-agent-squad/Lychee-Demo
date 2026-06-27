@@ -117,6 +117,19 @@ class OpponentProfileTest {
     }
 
     @Test
+    void waterRouteTaskSignalsOverrideGenericTaskRacerBehavior() {
+        JSONObject player = genericPlayer();
+        player.put("taskScore", 60);
+        player.put("waterRounds", 67);
+        player.put("roadRounds", 70);
+        player.put("mainRoute", "WATER");
+        player.put("routeTaskScore", "WATER:60");
+        player.put("routeResourceCount", "WATER:1");
+
+        assertThat(OpponentProfile.classify(player)).isEqualTo(OpponentProfile.WATER_TASK_RACER);
+    }
+
+    @Test
     void behaviorSignalsOverrideMisleadingLowTierNameHints() {
         JSONObject player = genericPlayer();
         player.put("name", "starter-finish");
