@@ -34,7 +34,6 @@ final class DynamicMapAdapter {
         config.strategicGuardNodes = strategicGuardNodes(snapshot, config.gateNodeId, config.terminalNodeId);
         config.squadClearTargets = squadClearTargets(snapshot);
         config.squadScoutTargets = squadScoutTargets(snapshot, config.gateNodeId, config.terminalNodeId);
-        config.preferredDeliveryRoute = preferredDeliveryRoute(snapshot, config.gateNodeId, config.terminalNodeId);
     }
 
     private static String findGateNode(GameSnapshot snapshot) {
@@ -63,15 +62,6 @@ final class DynamicMapAdapter {
             }
         }
         return "";
-    }
-
-    private static List<String> preferredDeliveryRoute(GameSnapshot snapshot, String gateNodeId, String terminalNodeId) {
-        if (snapshot.getSelf() == null || !hasText(gateNodeId) || !hasText(terminalNodeId)) {
-            return new ArrayList<>();
-        }
-        String target = snapshot.getSelf().isVerified() ? terminalNodeId : gateNodeId;
-        List<String> path = snapshot.path(snapshot.getSelf().getCurrentNodeId(), target, false, false);
-        return path.isEmpty() ? new ArrayList<>() : new ArrayList<>(path);
     }
 
     private static List<String> strategicGuardNodes(GameSnapshot snapshot, String gateNodeId, String terminalNodeId) {

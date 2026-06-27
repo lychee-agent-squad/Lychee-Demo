@@ -18,6 +18,7 @@ public class GameSnapshot {
     private final int selfPlayerId;
     private String matchId = "";
     private int round = 1;
+    private int durationRound = 600;
     private String phase = "NORMAL";
     private PlayerState self;
     private PlayerState opponent;
@@ -42,6 +43,7 @@ public class GameSnapshot {
             return;
         }
         matchId = stringOrDefault(start.getString("matchId"), matchId);
+        durationRound = positiveOrDefault(start.getIntValue("durationRound"), durationRound);
         JSONArray startNodes = start.getJSONArray("nodes");
         if (startNodes != null) {
             for (int i = 0; i < startNodes.size(); i++) {
@@ -81,6 +83,7 @@ public class GameSnapshot {
         }
         matchId = stringOrDefault(inquire.getString("matchId"), matchId);
         round = inquire.getIntValue("round");
+        durationRound = positiveOrDefault(inquire.getIntValue("durationRound"), durationRound);
         phase = stringOrDefault(inquire.getString("phase"), phase);
         JSONArray players = inquire.getJSONArray("players");
         if (players != null) {
@@ -284,6 +287,10 @@ public class GameSnapshot {
         return value == null || value.trim().isEmpty() ? defaultValue : value;
     }
 
+    private int positiveOrDefault(int value, int defaultValue) {
+        return value > 0 ? value : defaultValue;
+    }
+
     private void updateObjectList(JSONArray source, List<JSONObject> target) {
         if (source == null) {
             return;
@@ -347,6 +354,10 @@ public class GameSnapshot {
 
     public int getRound() {
         return round;
+    }
+
+    public int getDurationRound() {
+        return durationRound;
     }
 
     public void setRound(int round) {

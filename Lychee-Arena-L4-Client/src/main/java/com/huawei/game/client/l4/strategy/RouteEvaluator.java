@@ -1,5 +1,6 @@
 package com.huawei.game.client.l4.strategy;
 
+import com.alibaba.fastjson.JSONObject;
 import com.huawei.game.client.l4.config.L4StrategyConfig;
 import com.huawei.game.client.l4.model.GameSnapshot;
 
@@ -64,13 +65,20 @@ class RouteEvaluator {
         if (path.isEmpty()) {
             return UNREACHABLE;
         }
+        return pathCost(snapshot, path, config);
+    }
+
+    int pathCost(GameSnapshot snapshot, List<String> path, L4StrategyConfig config) {
+        if (path == null || path.size() <= 1) {
+            return 0;
+        }
         int cost = 0;
         for (int i = 0; i < path.size() - 1; i++) {
             GameSnapshot.EdgeInfo edge = edgeBetween(snapshot, path.get(i), path.get(i + 1));
             if (edge == null) {
                 return UNREACHABLE;
             }
-            cost += edgeCost(snapshot, edge, path.get(i + 1), targetNodeId, config);
+            cost += edgeCost(snapshot, edge, path.get(i + 1), path.get(path.size() - 1), config);
         }
         return cost;
     }
@@ -78,7 +86,8 @@ class RouteEvaluator {
     private int edgeCost(GameSnapshot snapshot, GameSnapshot.EdgeInfo edge, String nextNodeId,
                          String targetNodeId, L4StrategyConfig config) {
         int distance = Math.max(1, edge.getDistance());
-        int percent = config.routeTypeCostPercent.getOrDefault(edge.getRouteType(), 100);
+        int percent = weatherAdjustedRoutePercent(snapshot, edge.getRouteType(),
+                config.routeTypeCostPercent.getOrDefault(edge.getRouteType(), 100), config);
         int cost = Math.max(1, distance * Math.max(1, percent) / 100);
         if (!nextNodeId.equals(targetNodeId) && snapshot.isObstacle(nextNodeId)) {
             cost += Math.max(0, config.obstacleRoutePenalty);
@@ -87,6 +96,88 @@ class RouteEvaluator {
             cost += Math.max(0, config.enemyGuardRoutePenalty);
         }
         return cost;
+    }
+
+    private int weatherAdjustedRoutePercent(GameSnapshot snapshot, String routeType, int basePercent,
+                                            L4StrategyConfig config) {
+        int penaltyPercent = weatherRoutePenaltyPercent(snapshot, routeType, config);
+        if (penaltyPercent <= 0) {
+            return basePercent;
+        }
+        return Math.max(1, basePercent + basePercent * penaltyPercent / 100);
+    }
+
+    private int weatherRoutePenaltyPercent(GameSnapshot snapshot, String routeType, L4StrategyConfig config) {
+        if (routeType == null || routeType.trim().isEmpty()) {
+            return 0;
+        }
+        String normalizedRouteType = routeType.trim().toUpperCase();
+        int penalty = 0;
+        for (JSONObject weather : snapshot.getActiveWeather()) {
+            penalty = Math.max(penalty, routePenaltyFromWeather(weather, normalizedRouteType, config, true));
+        }
+        for (JSONObject weather : snapshot.getForecastWeather()) {
+            if (weatherStartsSoon(snapshot, weather, config.weatherForecastLookaheadRounds)) {
+                penalty = Math.max(penalty, routePenaltyFromWeather(weather, normalizedRouteType, config, false));
+            }
+        }
+        for (JSONObject weather : snapshot.getWeatherSchedule()) {
+            if (weatherActiveOrStartsSoon(snapshot, weather, config.weatherForecastLookaheadRounds)) {
+                penalty = Math.max(penalty, routePenaltyFromWeather(weather, normalizedRouteType, config, false));
+            }
+        }
+        return penalty;
+    }
+
+    private int routePenaltyFromWeather(JSONObject weather, String routeType,
+                                        L4StrategyConfig config, boolean active) {
+        if (weather == null) {
+            return 0;
+        }
+        JSONObject multiplier = weather.getJSONObject("routeCostMultiplier");
+        if (multiplier != null && multiplier.getDoubleValue(routeType) > 1.0D) {
+            return (int) Math.round((multiplier.getDoubleValue(routeType) - 1.0D) * 100.0D);
+        }
+        String type = upper(weather.getString("type"));
+        String region = upper(weather.getString("region"));
+        if ("WATER".equals(routeType)
+                && ("HEAVY_RAIN".equals(type) || "WATER".equals(region))) {
+            return Math.max(active ? 110 : 0, config.heavyRainWaterRoutePenaltyPercent);
+        }
+        if ("MOUNTAIN".equals(routeType)
+                && ("MOUNTAIN_FOG".equals(type) || "MOUNTAIN".equals(region))) {
+            return Math.max(active ? 35 : 0, config.mountainFogRoutePenaltyPercent);
+        }
+        return 0;
+    }
+
+    private boolean weatherStartsSoon(GameSnapshot snapshot, JSONObject weather, int lookaheadRounds) {
+        int startRound = weather == null ? 0 : weather.getIntValue("startRound");
+        return startRound > snapshot.getRound()
+                && startRound - snapshot.getRound() <= Math.max(0, lookaheadRounds);
+    }
+
+    private boolean weatherActiveOrStartsSoon(GameSnapshot snapshot, JSONObject weather, int lookaheadRounds) {
+        if (weather == null) {
+            return false;
+        }
+        int startRound = weather.getIntValue("startRound");
+        int durationRound = weather.getIntValue("durationRound");
+        if (startRound <= 0) {
+            return false;
+        }
+        if (durationRound <= 0) {
+            durationRound = Math.max(1, weather.getIntValue("remainRound"));
+        }
+        int round = snapshot.getRound();
+        if (round >= startRound && round < startRound + durationRound) {
+            return true;
+        }
+        return startRound > round && startRound - round <= Math.max(0, lookaheadRounds);
+    }
+
+    private String upper(String value) {
+        return value == null ? "" : value.trim().toUpperCase();
     }
 
     private GameSnapshot.EdgeInfo edgeBetween(GameSnapshot snapshot, String fromNodeId, String toNodeId) {

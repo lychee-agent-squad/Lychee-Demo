@@ -6,8 +6,12 @@ import com.huawei.game.client.l5.model.ActionCommand;
 import com.huawei.game.client.l5.model.GameSnapshot;
 import com.huawei.game.client.l5.model.PlayerState;
 
+import java.util.List;
+
 class MainConvoyPlanner {
     private static final int DELIVERY_CLOSURE_HOP_LIMIT = 2;
+    private static final int DELIVERY_SAFETY_BUFFER_ROUNDS = 45;
+    private static final int UNREACHABLE = Integer.MAX_VALUE / 4;
 
     private final ResourcePlanner resourcePlanner;
     private final TaskPlanner taskPlanner;
@@ -15,6 +19,7 @@ class MainConvoyPlanner {
     private final RushPlanner rushPlanner;
     private final GuardPlanner guardPlanner;
     private final RoutePlanner routePlanner;
+    private final RouteEvaluator routeEvaluator = new RouteEvaluator();
 
     MainConvoyPlanner(ResourcePlanner resourcePlanner, TaskPlanner taskPlanner, ProcessPlanner processPlanner,
                       RushPlanner rushPlanner, GuardPlanner guardPlanner, RoutePlanner routePlanner) {
@@ -46,6 +51,11 @@ class MainConvoyPlanner {
         }
         if (config.terminalNodeId.equals(self.getCurrentNodeId()) && self.isVerified()) {
             return ActionCommand.deliver();
+        }
+
+        ActionCommand urgentDelivery = urgentDeliveryClosureAction(snapshot, self, config);
+        if (urgentDelivery != null) {
+            return urgentDelivery;
         }
 
         ActionCommand taskStartResource = resourcePlanner.claimTaskStartResourceAtCurrentNode(snapshot, self, windowMemory);
@@ -173,6 +183,114 @@ class MainConvoyPlanner {
             return ActionCommand.clear(nextHop);
         }
         return ActionCommand.move(nextHop);
+    }
+
+    private ActionCommand urgentDeliveryClosureAction(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
+        if (!mustPrioritizeDelivery(snapshot, self, config)) {
+            return null;
+        }
+        ActionCommand process = processPlanner.plan(snapshot, self, config);
+        if (process != null) {
+            return process;
+        }
+        ActionCommand speed = urgentSpeedResource(self);
+        if (speed != null) {
+            return speed;
+        }
+        String target = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
+        String nextHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), target, config);
+        if (nextHop == null) {
+            return null;
+        }
+        if (snapshot.isObstacle(nextHop)) {
+            return ActionCommand.clear(nextHop);
+        }
+        return ActionCommand.move(nextHop);
+    }
+
+    private boolean mustPrioritizeDelivery(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
+        if (!hasText(config.gateNodeId) || !hasText(config.terminalNodeId)) {
+            return false;
+        }
+        if (snapshot.getRound() >= config.latestTaskRound) {
+            return true;
+        }
+        int estimate = estimateRemainingDeliveryRounds(snapshot, self, config);
+        if (estimate >= UNREACHABLE) {
+            return false;
+        }
+        int remaining = Math.max(0, snapshot.getDurationRound() - snapshot.getRound());
+        return estimate + DELIVERY_SAFETY_BUFFER_ROUNDS >= remaining;
+    }
+
+    private int estimateRemainingDeliveryRounds(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
+        if (self.isVerified()) {
+            return estimatePathCost(snapshot, self.getCurrentNodeId(), config.terminalNodeId, config, false) + 1;
+        }
+        int toGate = estimatePathCost(snapshot, self.getCurrentNodeId(), config.gateNodeId, config, true);
+        int gateToTerminal = estimatePathCost(snapshot, config.gateNodeId, config.terminalNodeId, config, false);
+        if (toGate >= UNREACHABLE || gateToTerminal >= UNREACHABLE) {
+            return UNREACHABLE;
+        }
+        return toGate + gateToTerminal + 1;
+    }
+
+    private int estimatePathCost(GameSnapshot snapshot, String fromNodeId, String targetNodeId,
+                                 L5StrategyConfig config, boolean includeGateVerify) {
+        List<String> path = routeEvaluator.weightedPath(snapshot, fromNodeId, targetNodeId, true, true, config);
+        if (path.isEmpty()) {
+            path = routeEvaluator.weightedPath(snapshot, fromNodeId, targetNodeId, true, false, config);
+        }
+        if (path.isEmpty()) {
+            path = routeEvaluator.weightedPath(snapshot, fromNodeId, targetNodeId, false, false, config);
+        }
+        if (path.isEmpty()) {
+            return UNREACHABLE;
+        }
+        int cost = routeEvaluator.pathCost(snapshot, path, config);
+        if (cost >= UNREACHABLE) {
+            return UNREACHABLE;
+        }
+        return cost + pathProcessCost(snapshot, path, config, includeGateVerify);
+    }
+
+    private int pathProcessCost(GameSnapshot snapshot, List<String> path, L5StrategyConfig config,
+                                boolean includeGateVerify) {
+        int cost = 0;
+        for (int i = 0; i < path.size(); i++) {
+            String nodeId = path.get(i);
+            JSONObject node = snapshot.node(nodeId);
+            if (node == null) {
+                continue;
+            }
+            String processType = node.getString("processType");
+            if (!hasText(processType)) {
+                continue;
+            }
+            if ("VERIFY".equals(processType)) {
+                if (includeGateVerify && nodeId.equals(config.gateNodeId)) {
+                    cost += Math.max(1, node.getIntValue("processRound"));
+                }
+                continue;
+            }
+            if (config.normalProcessTypes.contains(processType) || config.dockProcessTypes.contains(processType)) {
+                cost += Math.max(1, node.getIntValue("processRound"));
+            }
+        }
+        return cost;
+    }
+
+    private ActionCommand urgentSpeedResource(PlayerState self) {
+        if (self.hasAnyBuff("FAST_HORSE", "SHORT_HORSE", "RUSH_SPEED")) {
+            return null;
+        }
+        if (self.hasResource("FAST_HORSE")) {
+            return ActionCommand.useResource("FAST_HORSE");
+        }
+        if (self.hasResource("SHORT_HORSE")) {
+            return ActionCommand.useResource("SHORT_HORSE");
+        }
+        return null;
     }
 
     private ActionCommand deliveryClosureAction(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,

@@ -54,7 +54,7 @@ class WindowContestPlanner {
 
     private String chooseAffordableCard(JSONObject contest, PlayerState self, L4StrategyConfig config,
                                         WindowObjectiveMemory windowMemory) {
-        String counter = chooseCounterCard(contest, self, config, windowMemory);
+        String counter = chooseCounterCardAgainstExpectedOpponent(contest, self, config, windowMemory);
         if (counter != null) {
             return counter;
         }
@@ -69,8 +69,18 @@ class WindowContestPlanner {
         return null;
     }
 
-    private String chooseCounterCard(JSONObject contest, PlayerState self, L4StrategyConfig config,
-                                     WindowObjectiveMemory windowMemory) {
+    private String chooseCounterCardAgainstExpectedOpponent(JSONObject contest, PlayerState self,
+                                                            L4StrategyConfig config,
+                                                            WindowObjectiveMemory windowMemory) {
+        if ("DOCK".equals(contest.getString("contestType")) && canPay("XIAN_GONG", self)) {
+            return "XIAN_GONG";
+        }
+        if (shouldUsePermitCardForFastHorseContest(contest, self)) {
+            return "YAN_DIE";
+        }
+        if (shouldUseSafeFreshTributeAgainstAntiCounter(contest, self)) {
+            return "XIAN_GONG";
+        }
         List<String> expectedCards = config.cardsFor(contest.getString("contestType"));
         if (expectedCards.isEmpty()) {
             return null;
@@ -84,7 +94,26 @@ class WindowContestPlanner {
                 return counter;
             }
         }
-        return canPay(expectedOpponentCard, self) ? expectedOpponentCard : null;
+        return null;
+    }
+
+    private boolean shouldUsePermitCardForFastHorseContest(JSONObject contest, PlayerState self) {
+        if (!"RESOURCE".equals(contest.getString("contestType"))
+                || !"FAST_HORSE".equals(contest.getString("resourceType"))) {
+            return false;
+        }
+        return canPay("YAN_DIE", self);
+    }
+
+    private boolean shouldUseSafeFreshTributeAgainstAntiCounter(JSONObject contest, PlayerState self) {
+        String contestType = contest.getString("contestType");
+        if (!"TASK".equals(contestType) && !"RESOURCE".equals(contestType)) {
+            return false;
+        }
+        if (!canPay("XIAN_GONG", self)) {
+            return false;
+        }
+        return !canPay("YAN_DIE", self) && !canPay("QIANG_XING", self);
     }
 
     private String[] countersFor(String card) {

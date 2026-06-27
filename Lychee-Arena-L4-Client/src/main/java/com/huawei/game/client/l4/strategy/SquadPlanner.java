@@ -6,7 +6,9 @@ import com.huawei.game.client.l4.model.ActionCommand;
 import com.huawei.game.client.l4.model.GameSnapshot;
 import com.huawei.game.client.l4.model.PlayerState;
 
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 class SquadPlanner {
@@ -20,6 +22,10 @@ class SquadPlanner {
         if (clear != null) {
             return clear;
         }
+        ActionCommand scout = scoutUpcomingHorseTask(snapshot, self);
+        if (scout != null) {
+            return scout;
+        }
         if (self.getSquadAvailable() >= 2) {
             ActionCommand weaken = weakenEnemyGuard(snapshot, self, config);
             if (weaken != null) {
@@ -32,12 +38,70 @@ class SquadPlanner {
         }
         if (snapshot.getRound() < 60 && self.getSquadAvailable() > 6) {
             for (String target : config.squadScoutTargets) {
-                if (snapshot.isNode(target)) {
+                String dispatchKey = "SCOUT:" + target;
+                if (snapshot.isNode(target) && !dispatchedTargets.contains(dispatchKey)) {
+                    dispatchedTargets.add(dispatchKey);
                     return ActionCommand.squadScout(target);
                 }
             }
         }
         return null;
+    }
+
+    private ActionCommand scoutUpcomingHorseTask(GameSnapshot snapshot, PlayerState self) {
+        if (self.getSquadAvailable() <= 0
+                || snapshot.getRound() < 90
+                || snapshot.getRound() > 200) {
+            return null;
+        }
+        for (String target : horseRaceNodes(snapshot)) {
+            String dispatchKey = "SCOUT:" + target;
+            if (dispatchedTargets.contains(dispatchKey)
+                    || !isApproachingHorseObjective(snapshot, self, target)
+                    || !hasHorseRaceObjective(snapshot, target)) {
+                continue;
+            }
+            dispatchedTargets.add(dispatchKey);
+            return ActionCommand.squadScout(target);
+        }
+        return null;
+    }
+
+    private List<String> horseRaceNodes(GameSnapshot snapshot) {
+        List<String> targets = new ArrayList<>();
+        for (String nodeId : snapshot.getNodes().keySet()) {
+            if (hasHorseRaceObjective(snapshot, nodeId)) {
+                targets.add(nodeId);
+            }
+        }
+        return targets;
+    }
+
+    private boolean isApproachingHorseObjective(GameSnapshot snapshot, PlayerState self, String targetNodeId) {
+        int distance = snapshot.hopDistance(self.getCurrentNodeId(), targetNodeId);
+        return distance != Integer.MAX_VALUE && distance <= 2;
+    }
+
+    private boolean hasHorseRaceObjective(GameSnapshot snapshot, String targetNodeId) {
+        JSONObject node = snapshot.node(targetNodeId);
+        JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
+        if (stock != null && stock.getIntValue("FAST_HORSE") > 0) {
+            return true;
+        }
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !targetNodeId.equals(task.getString("nodeId"))
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")
+                    || !task.getBooleanValue("active")) {
+                continue;
+            }
+            if ("T06".equals(task.getString("taskTemplateId"))
+                    || "CLAIM_TASK".equals(task.getString("processType"))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private ActionCommand remoteClear(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {

@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 class ProcessPlanner {
-    private static final int PROCESS_CONFLICT_BACKOFF_ROUNDS = 18;
+    private static final int PROCESS_CONFLICT_BACKOFF_ROUNDS = 6;
 
     private final Set<String> submittedProcesses = new HashSet<>();
     private final Map<String, Integer> completedProcessRounds = new HashMap<>();
@@ -71,6 +71,14 @@ class ProcessPlanner {
             submittedProcesses.add(processKey);
         }
         return processAction(snapshot, self, config, processType, processKey);
+    }
+
+    boolean hasSubmittedOrCompletedProcess(String nodeId, String processType) {
+        if (nodeId == null || processType == null || processType.trim().isEmpty()) {
+            return false;
+        }
+        String processKey = nodeId + ":" + processType;
+        return submittedProcesses.contains(processKey) || completedProcessRounds.containsKey(processKey);
     }
 
     private void rememberSilentProcessStartFailure(GameSnapshot snapshot, PlayerState self, String processKey) {

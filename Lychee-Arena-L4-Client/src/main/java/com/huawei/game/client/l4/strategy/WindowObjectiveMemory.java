@@ -58,7 +58,8 @@ class WindowObjectiveMemory {
 
     boolean shouldAvoidTask(String taskId) {
         String key = taskKey(taskId);
-        return drawCounts.getOrDefault(key, 0) >= DRAW_RETRY_LIMIT || lostTaskKeys.contains(key);
+        return drawCounts.getOrDefault(key, 0) >= DRAW_RETRY_LIMIT
+                || lostTaskKeys.contains(key);
     }
 
     boolean shouldAvoidResource(String nodeId, String resourceType) {
@@ -73,19 +74,6 @@ class WindowObjectiveMemory {
         String prefix = "RESOURCE:" + nodeId + ":";
         for (Map.Entry<String, Integer> entry : drawCounts.entrySet()) {
             if (entry.getValue() > 0 && entry.getKey().startsWith(prefix)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    boolean hasResolvedResourceAtNode(String nodeId) {
-        if (!hasText(nodeId)) {
-            return false;
-        }
-        String prefix = "RESOURCE:" + nodeId + ":";
-        for (String key : resolvedResourceKeys) {
-            if (key.startsWith(prefix)) {
                 return true;
             }
         }

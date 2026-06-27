@@ -26,10 +26,7 @@ class TaskPlanner {
         if (config.terminalNodeId.equals(self.getCurrentNodeId())) {
             return null;
         }
-        if (shouldStopTakingTask(snapshot, self, config)) {
-            return null;
-        }
-        if (opponentIsBusyAtSameNode(snapshot, self)) {
+        if (snapshot.isRushPhase() || self.isVerified() || self.getTaskScore() >= taskScoreTarget(config)) {
             return null;
         }
         Optional<JSONObject> task = snapshot.getTasks()
@@ -46,6 +43,7 @@ class TaskPlanner {
                 .filter(item -> hasEnoughTime(snapshot, item, 0))
                 .filter(item -> taskStartCostReady(item, self))
                 .filter(this::isDirectClaimTask)
+                .filter(item -> !shouldSkipCurrentTaskByRound(snapshot, self, config, item))
                 .filter(item -> !shouldSkipCurrentNonPreferredRouteBucket(snapshot, self, config, item))
                 .filter(item -> windowMemory == null || !windowMemory.shouldAvoidTask(item.getString("taskId")))
                 .max(Comparator.comparingInt(item -> item.getIntValue("score")));
@@ -55,9 +53,9 @@ class TaskPlanner {
     String bestDetourTarget(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
                             WindowObjectiveMemory windowMemory) {
         if (snapshot.isRushPhase()
+                || self.isVerified()
                 || snapshot.getRound() >= config.latestTaskRound
-                || self.getTaskScore() >= taskScoreTarget(config)
-                || self.isVerified()) {
+                || self.getTaskScore() >= taskScoreTarget(config)) {
             return null;
         }
         String mainTarget = config.gateNodeId;
@@ -66,9 +64,6 @@ class TaskPlanner {
         int bestScore = Integer.MIN_VALUE;
         for (JSONObject task : snapshot.getTasks()) {
             if (!taskIsOpenForObjective(task, self)) {
-                continue;
-            }
-            if (shouldSkipCurrentNonPreferredRouteBucket(snapshot, self, config, task)) {
                 continue;
             }
             if (windowMemory != null && windowMemory.shouldAvoidTask(task.getString("taskId"))) {
@@ -81,9 +76,6 @@ class TaskPlanner {
             int toTask = snapshot.hopDistance(self.getCurrentNodeId(), nodeId);
             int taskToGate = snapshot.hopDistance(nodeId, mainTarget);
             if (toTask == Integer.MAX_VALUE || taskToGate == Integer.MAX_VALUE || direct == Integer.MAX_VALUE) {
-                continue;
-            }
-            if (isBacktrackingTask(snapshot, self.getCurrentNodeId(), nodeId, mainTarget)) {
                 continue;
             }
             if (!hasEnoughTime(snapshot, task, toTask)) {
@@ -100,14 +92,6 @@ class TaskPlanner {
             }
         }
         return bestNode;
-    }
-
-    private boolean isBacktrackingTask(GameSnapshot snapshot, String currentNodeId, String taskNodeId,
-                                       String mainTarget) {
-        if (currentNodeId == null || taskNodeId == null || currentNodeId.equals(taskNodeId)) {
-            return false;
-        }
-        return snapshot.path(taskNodeId, mainTarget, true, true).contains(currentNodeId);
     }
 
     private boolean taskIsOpenForObjective(JSONObject task, PlayerState self) {
@@ -163,24 +147,8 @@ class TaskPlanner {
                 || "WIN_HORSE_WINDOW".equals(task.getString("processType"));
     }
 
-    private boolean opponentIsBusyAtSameNode(GameSnapshot snapshot, PlayerState self) {
-        PlayerState opponent = snapshot.getOpponent();
-        return opponent != null
-                && self.getCurrentNodeId() != null
-                && self.getCurrentNodeId().equals(opponent.getCurrentNodeId())
-                && opponent.isBusy();
-    }
-
     private boolean shouldSkipCurrentNonPreferredRouteBucket(GameSnapshot snapshot, PlayerState self,
                                                              L4StrategyConfig config, JSONObject task) {
-        if (!shouldPreferRouteBucket(self, config) || isPreferredRouteBucket(task, config)) {
-            return false;
-        }
-        for (JSONObject candidate : snapshot.getTasks()) {
-            if (taskIsOpenForObjective(candidate, self) && isPreferredRouteBucket(candidate, config)) {
-                return true;
-            }
-        }
         return false;
     }
 
@@ -190,15 +158,24 @@ class TaskPlanner {
                 && self.getTaskScore() < config.preferredRouteTaskScoreThreshold;
     }
 
-    private boolean shouldStopTakingTask(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
-        return snapshot.isRushPhase()
-                || self.isVerified()
-                || snapshot.getRound() >= config.latestTaskRound
-                || self.getTaskScore() >= taskScoreTarget(config);
+    private boolean shouldSkipCurrentTaskByRound(GameSnapshot snapshot, PlayerState self,
+                                                 L4StrategyConfig config, JSONObject task) {
+        if (snapshot.getRound() < config.latestTaskRound) {
+            return false;
+        }
+        return !isSafeLateCurrentTask(snapshot, self, config, task);
+    }
+
+    private boolean isSafeLateCurrentTask(GameSnapshot snapshot, PlayerState self,
+                                          L4StrategyConfig config, JSONObject task) {
+        return snapshot.getRound() < config.rushMinRound + 80
+                && task != null
+                && task.getIntValue("score") >= 20
+                && self.getTaskScore() + task.getIntValue("score") <= taskScoreTarget(config) + 15;
     }
 
     private int taskScoreTarget(L4StrategyConfig config) {
-        return Math.max(config.minTaskScoreBeforeDeliveryClosure, config.targetTaskScoreBeforeDelivery);
+        return Math.max(0, config.targetTaskScoreBeforeDelivery);
     }
 
     private boolean isPreferredRouteBucket(JSONObject task, L4StrategyConfig config) {

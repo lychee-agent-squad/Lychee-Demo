@@ -18,6 +18,7 @@ public class GameSnapshot {
     private final int selfPlayerId;
     private String matchId = "";
     private int round = 1;
+    private int durationRound = 600;
     private String phase = "NORMAL";
     private PlayerState self;
     private PlayerState opponent;
@@ -27,8 +28,12 @@ public class GameSnapshot {
     private final List<JSONObject> tasks = new ArrayList<>();
     private final List<JSONObject> contests = new ArrayList<>();
     private final List<JSONObject> bounties = new ArrayList<>();
+    private final List<JSONObject> taskTemplates = new ArrayList<>();
     private final List<JSONObject> events = new ArrayList<>();
     private final List<JSONObject> actionResults = new ArrayList<>();
+    private final List<JSONObject> activeWeather = new ArrayList<>();
+    private final List<JSONObject> forecastWeather = new ArrayList<>();
+    private final List<JSONObject> weatherSchedule = new ArrayList<>();
 
     public GameSnapshot(int selfPlayerId) {
         this.selfPlayerId = selfPlayerId;
@@ -39,6 +44,7 @@ public class GameSnapshot {
             return;
         }
         matchId = stringOrDefault(start.getString("matchId"), matchId);
+        durationRound = positiveOrDefault(start.getIntValue("durationRound"), durationRound);
         JSONArray startNodes = start.getJSONArray("nodes");
         if (startNodes != null) {
             for (int i = 0; i < startNodes.size(); i++) {
@@ -66,6 +72,11 @@ public class GameSnapshot {
                 }
             }
         }
+        replaceObjectList(start.getJSONArray("weatherSchedule"), weatherSchedule);
+        if (weatherSchedule.isEmpty()) {
+            replaceObjectList(start.getJSONArray("weatherEvents"), weatherSchedule);
+        }
+        replaceObjectList(start.getJSONArray("taskTemplates"), taskTemplates);
     }
 
     public void updateInquire(JSONObject inquire) {
@@ -74,6 +85,7 @@ public class GameSnapshot {
         }
         matchId = stringOrDefault(inquire.getString("matchId"), matchId);
         round = inquire.getIntValue("round");
+        durationRound = positiveOrDefault(inquire.getIntValue("durationRound"), durationRound);
         phase = stringOrDefault(inquire.getString("phase"), phase);
         JSONArray players = inquire.getJSONArray("players");
         if (players != null) {
@@ -136,6 +148,11 @@ public class GameSnapshot {
         updateObjectList(inquire.getJSONArray("bounties"), bounties);
         updateObjectList(inquire.getJSONArray("events"), events);
         updateObjectList(inquire.getJSONArray("actionResults"), actionResults);
+        JSONObject weather = inquire.getJSONObject("weather");
+        if (weather != null) {
+            replaceObjectList(weather.getJSONArray("active"), activeWeather);
+            replaceObjectList(weather.getJSONArray("forecast"), forecastWeather);
+        }
     }
 
     public String nextHop(String fromNodeId, String targetNodeId) {
@@ -272,11 +289,22 @@ public class GameSnapshot {
         return value == null || value.trim().isEmpty() ? defaultValue : value;
     }
 
+    private int positiveOrDefault(int value, int defaultValue) {
+        return value > 0 ? value : defaultValue;
+    }
+
     private void updateObjectList(JSONArray source, List<JSONObject> target) {
         if (source == null) {
             return;
         }
+        replaceObjectList(source, target);
+    }
+
+    private void replaceObjectList(JSONArray source, List<JSONObject> target) {
         target.clear();
+        if (source == null) {
+            return;
+        }
         for (int i = 0; i < source.size(); i++) {
             JSONObject item = source.getJSONObject(i);
             if (item != null) {
@@ -319,7 +347,7 @@ public class GameSnapshot {
     }
 
     public List<EdgeInfo> edgesFrom(String nodeId) {
-        return graph.getOrDefault(nodeId, Collections.emptyList());
+        return Collections.unmodifiableList(graph.getOrDefault(nodeId, Collections.emptyList()));
     }
 
     public String getMatchId() {
@@ -328,6 +356,10 @@ public class GameSnapshot {
 
     public int getRound() {
         return round;
+    }
+
+    public int getDurationRound() {
+        return durationRound;
     }
 
     public void setRound(int round) {
@@ -358,6 +390,10 @@ public class GameSnapshot {
         return tasks;
     }
 
+    public List<JSONObject> getTaskTemplates() {
+        return Collections.unmodifiableList(taskTemplates);
+    }
+
     public List<JSONObject> getContests() {
         return contests;
     }
@@ -372,6 +408,18 @@ public class GameSnapshot {
 
     public List<JSONObject> getActionResults() {
         return actionResults;
+    }
+
+    public List<JSONObject> getActiveWeather() {
+        return Collections.unmodifiableList(activeWeather);
+    }
+
+    public List<JSONObject> getForecastWeather() {
+        return Collections.unmodifiableList(forecastWeather);
+    }
+
+    public List<JSONObject> getWeatherSchedule() {
+        return Collections.unmodifiableList(weatherSchedule);
     }
 
     public static class EdgeInfo {

@@ -10,6 +10,8 @@ import com.huawei.game.client.l4.model.PlayerState;
 public class L4Strategy implements ClientStrategy {
     private static final int CONTEST_START_ROUND = 180;
     private static final int CONTEST_END_ROUND = 300;
+    private static final int TASK_PRESSURE_HOP_LIMIT = 3;
+    private static final int TASK_PRESSURE_ROUND_LIMIT = 140;
 
     private final L4StrategyConfig config;
     private final RushPlanner rushPlanner = new RushPlanner();
@@ -42,7 +44,9 @@ public class L4Strategy implements ClientStrategy {
         windowMemory.observe(snapshot);
 
         ActionCommand windowAction = windowContestPlanner.plan(snapshot, self, config, windowMemory);
-        ActionCommand contestAction = windowAction == null ? planContestedResource(snapshot, self) : null;
+        ActionCommand contestAction = windowAction == null
+                ? planContestedResource(snapshot, self)
+                : null;
         ActionCommand mainAction = windowAction == null
                 ? contestAction == null ? mainConvoyPlanner.plan(snapshot, self, config, windowMemory) : contestAction
                 : ActionCommand.waitAction();
@@ -64,6 +68,17 @@ public class L4Strategy implements ClientStrategy {
         if (resourceType == null) {
             return null;
         }
+        if (self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure
+                && hasReachableDeliveryPath(snapshot, self)) {
+            return null;
+        }
+        if (shouldYieldResourceRaceToTaskPlan(snapshot, self)) {
+            return null;
+        }
+        if (self.getTaskScore() < config.minTaskScoreBeforeResourceRace
+                && hasOpenTaskAtCurrentNode(snapshot, self)) {
+            return null;
+        }
         PlayerState opponent = snapshot.getOpponent();
         String nodeId = self.getCurrentNodeId();
         if (nodeId.equals(opponent.getCurrentNodeId())) {
@@ -73,6 +88,72 @@ public class L4Strategy implements ClientStrategy {
             return ActionCommand.waitAction();
         }
         return null;
+    }
+
+    private boolean shouldYieldResourceRaceToTaskPlan(GameSnapshot snapshot, PlayerState self) {
+        if (self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure
+                || snapshot.getRound() >= config.latestTaskRound) {
+            return false;
+        }
+        return hasPressureTaskAwayFromCurrentNode(snapshot, self);
+    }
+
+    private boolean hasPressureTaskAwayFromCurrentNode(GameSnapshot snapshot, PlayerState self) {
+        for (JSONObject task : snapshot.getTasks()) {
+            if (!isOpenScoringTask(task, self)) {
+                continue;
+            }
+            String nodeId = task.getString("nodeId");
+            if (nodeId == null || nodeId.equals(self.getCurrentNodeId())) {
+                continue;
+            }
+            int hops = snapshot.hopDistance(self.getCurrentNodeId(), nodeId);
+            if (hops == Integer.MAX_VALUE || hops > TASK_PRESSURE_HOP_LIMIT) {
+                continue;
+            }
+            int expireRound = task.getIntValue("expireRound");
+            int remaining = expireRound <= 0 ? TASK_PRESSURE_ROUND_LIMIT : expireRound - snapshot.getRound();
+            if (remaining <= 0 || remaining > TASK_PRESSURE_ROUND_LIMIT) {
+                continue;
+            }
+            int actionRounds = Math.max(1, Math.max(task.getIntValue("processRound"),
+                    Math.max(task.getIntValue("processRounds"), task.getIntValue("durationRounds"))));
+            if (snapshot.getRound() + hops + actionRounds + 2 < expireRound || expireRound <= 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isOpenScoringTask(JSONObject task, PlayerState self) {
+        return task != null
+                && task.getIntValue("score") >= 15
+                && (!task.containsKey("active") || task.getBooleanValue("active"))
+                && !task.getBooleanValue("completed")
+                && !task.getBooleanValue("failed")
+                && (task.getIntValue("ownerPlayerId") == 0
+                || task.getIntValue("ownerPlayerId") == self.getPlayerId())
+                && (task.getDoubleValue("requiredFreshness") <= 0.0D
+                || self.getFreshness() >= task.getDoubleValue("requiredFreshness"))
+                && !"RUSH_VERIFY_GATE".equals(task.getString("processType"))
+                && !"DELIVER_FRESHNESS_CHECK".equals(task.getString("processType"));
+    }
+
+    private boolean hasOpenTaskAtCurrentNode(GameSnapshot snapshot, PlayerState self) {
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !self.getCurrentNodeId().equals(task.getString("nodeId"))
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")
+                    || (task.containsKey("active") && !task.getBooleanValue("active"))) {
+                continue;
+            }
+            int ownerPlayerId = task.getIntValue("ownerPlayerId");
+            if (ownerPlayerId == 0 || ownerPlayerId == self.getPlayerId()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private String contestedResourceType(GameSnapshot snapshot, PlayerState self) {
@@ -104,5 +185,13 @@ public class L4Strategy implements ClientStrategy {
             return resourceType;
         }
         return null;
+    }
+
+    private boolean hasReachableDeliveryPath(GameSnapshot snapshot, PlayerState self) {
+        String target = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
+        return target != null
+                && !target.trim().isEmpty()
+                && !target.equals(self.getCurrentNodeId())
+                && snapshot.hopDistance(self.getCurrentNodeId(), target) != Integer.MAX_VALUE;
     }
 }
