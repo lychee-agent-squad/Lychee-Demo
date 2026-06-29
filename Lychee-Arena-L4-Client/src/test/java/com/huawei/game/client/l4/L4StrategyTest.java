@@ -222,6 +222,157 @@ class L4StrategyTest {
     }
 
     @Test
+    void leavesCurrentTaskAfterRepeatedWindowDrawInsteadOfRetryingSuppressedObject() {
+        GameSnapshot snapshot = new GameSnapshot(2002);
+        JSONObject start = startWithEdges("S07", "S09", "S10", "S11", "S14", "S15");
+        start.put("durationRound", 600);
+        snapshot.updateStart(start);
+
+        JSONObject inquire = inquireAt("S07", self -> self.put("taskScore", 90), new JSONArray());
+        inquire.put("round", 188);
+        inquire.getJSONArray("tasks").add(task("T_010", "S07", 30, "ROAD"));
+        JSONArray messages = new JSONArray();
+        messages.add(windowDraw("C_174_001", "T_010", "S07"));
+        messages.add(windowDraw("C_181_002", "T_010", "S07"));
+        inquire.put("messages", messages);
+        snapshot.updateInquire(inquire);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+    }
+
+    @Test
+    void ignoresSuppressedWindowContestAndContinuesMainPlanAfterRepeatedDraw() {
+        GameSnapshot snapshot = new GameSnapshot(2002);
+        JSONObject start = startWithEdges("S07", "S09", "S10", "S11", "S14", "S15");
+        start.put("durationRound", 600);
+        snapshot.updateStart(start);
+
+        JSONArray contests = new JSONArray();
+        JSONObject suppressed = new JSONObject(true);
+        suppressed.put("contestId", "SUPPRESSED:TASK:T_010");
+        suppressed.put("contestType", "TASK");
+        suppressed.put("status", "SUPPRESSED");
+        suppressed.put("targetNodeId", "S07");
+        suppressed.put("taskId", "T_010");
+        suppressed.put("objectKey", "TASK:T_010");
+        suppressed.put("remainRound", 14);
+        suppressed.put("redPlayerId", 2002);
+        suppressed.put("bluePlayerId", 1002);
+        contests.add(suppressed);
+
+        JSONObject inquire = inquireAt("S07", self -> self.put("taskScore", 90), contests);
+        inquire.put("round", 188);
+        inquire.getJSONArray("tasks").add(task("T_010", "S07", 30, "ROAD"));
+        JSONArray messages = new JSONArray();
+        messages.add(windowDraw("C_174_001", "T_010", "S07"));
+        messages.add(windowDraw("C_181_002", "T_010", "S07"));
+        inquire.put("messages", messages);
+        snapshot.updateInquire(inquire);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+        assertThat(action.getSupplementalActions())
+                .noneMatch(item -> "WINDOW_CARD".equals(item.getAction()));
+    }
+
+    @Test
+    void suppressedWindowContestAloneIsEnoughToAvoidTheCoolingObject() {
+        GameSnapshot snapshot = new GameSnapshot(2002);
+        JSONObject start = startWithEdges("S07", "S09", "S10", "S11", "S14", "S15");
+        start.put("durationRound", 600);
+        snapshot.updateStart(start);
+
+        JSONArray contests = new JSONArray();
+        JSONObject suppressed = new JSONObject(true);
+        suppressed.put("contestId", "SUPPRESSED:TASK:T_010");
+        suppressed.put("contestType", "TASK");
+        suppressed.put("status", "SUPPRESSED");
+        suppressed.put("targetNodeId", "S07");
+        suppressed.put("taskId", "T_010");
+        suppressed.put("objectKey", "TASK:T_010");
+        suppressed.put("remainRound", 14);
+        suppressed.put("redPlayerId", 2002);
+        suppressed.put("bluePlayerId", 1002);
+        contests.add(suppressed);
+
+        JSONObject inquire = inquireAt("S07", self -> self.put("taskScore", 90), contests);
+        inquire.put("round", 188);
+        inquire.getJSONArray("tasks").add(task("T_010", "S07", 30, "ROAD"));
+        snapshot.updateInquire(inquire);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+    }
+
+    @Test
+    void leavesCurrentTaskAfterServerRejectsSuppressedWindowRetry() {
+        GameSnapshot snapshot = new GameSnapshot(2002);
+        JSONObject start = startWithEdges("S07", "S09", "S10", "S11", "S14", "S15");
+        start.put("durationRound", 600);
+        snapshot.updateStart(start);
+
+        JSONObject inquire = inquireAt("S07", self -> self.put("taskScore", 90), new JSONArray());
+        inquire.put("round", 188);
+        inquire.getJSONArray("tasks").add(task("T_010", "S07", 30, "ROAD"));
+        JSONArray actionResults = new JSONArray();
+        JSONObject rejected = new JSONObject(true);
+        rejected.put("playerId", 2002);
+        rejected.put("errorCode", "WINDOW_DRAW_RETRY_LIMIT");
+        rejected.put("objectKey", "TASK:T_010");
+        rejected.put("taskId", "T_010");
+        actionResults.add(rejected);
+        inquire.put("actionResults", actionResults);
+        snapshot.updateInquire(inquire);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+    }
+
+    @Test
+    void leavesCurrentResourceAfterObjectBusyInsteadOfRepeatingClaim() {
+        GameSnapshot snapshot = new GameSnapshot(2002);
+        JSONObject start = startWithEdges("S07", "S09", "S10", "S11", "S14", "S15");
+        start.put("durationRound", 600);
+        snapshot.updateStart(start);
+
+        JSONObject inquire = inquireAt("S07", self -> {
+            self.put("taskScore", 90);
+            self.put("freshness", 89.0D);
+        }, new JSONArray());
+        inquire.put("round", 188);
+        JSONObject s07 = nodeState("S07");
+        JSONObject stock = new JSONObject(true);
+        stock.put("ICE_BOX", 1);
+        s07.put("resourceStock", stock);
+        inquire.getJSONArray("nodes").add(s07);
+        addDeliveryCorridorNodeStates(inquire, nodeState("S09"));
+        JSONArray actionResults = new JSONArray();
+        JSONObject rejected = new JSONObject(true);
+        rejected.put("playerId", 2002);
+        rejected.put("errorCode", "OBJECT_BUSY");
+        rejected.put("objectKey", "RESOURCE:S07:ICE_BOX");
+        rejected.put("targetNodeId", "S07");
+        rejected.put("resourceType", "ICE_BOX");
+        actionResults.add(rejected);
+        inquire.put("actionResults", actionResults);
+        snapshot.updateInquire(inquire);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+    }
+
+    @Test
     void verifiesGateAtTaskDiscountMilestoneInsteadOfLeavingForExtraTask() {
         GameSnapshot snapshot = new GameSnapshot(2002);
         snapshot.updateStart(startWithEdges("S10", "S11", "S14", "S15"));
@@ -605,6 +756,18 @@ class L4StrategyTest {
         task.put("failed", false);
         task.put("expireRound", 320);
         return task;
+    }
+
+    private JSONObject windowDraw(String contestId, String taskId, String nodeId) {
+        JSONObject event = new JSONObject(true);
+        event.put("type", "WINDOW_CONTEST_DRAW");
+        JSONObject payload = new JSONObject(true);
+        payload.put("contestId", contestId);
+        payload.put("contestType", "TASK");
+        payload.put("targetNodeId", nodeId);
+        payload.put("taskId", taskId);
+        event.put("payload", payload);
+        return event;
     }
 
     private JSONObject inquireAt(String currentNodeId, java.util.function.Consumer<JSONObject> selfCustomizer,

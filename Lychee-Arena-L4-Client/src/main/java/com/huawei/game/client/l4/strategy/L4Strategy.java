@@ -81,11 +81,8 @@ public class L4Strategy implements ClientStrategy {
         }
         PlayerState opponent = snapshot.getOpponent();
         String nodeId = self.getCurrentNodeId();
-        if (nodeId.equals(opponent.getCurrentNodeId())) {
+        if (nodeId.equals(opponent.getCurrentNodeId()) || nodeId.equals(opponent.getNextNodeId())) {
             return ActionCommand.claimResource(nodeId, resourceType);
-        }
-        if (nodeId.equals(opponent.getNextNodeId())) {
-            return ActionCommand.waitAction();
         }
         return null;
     }

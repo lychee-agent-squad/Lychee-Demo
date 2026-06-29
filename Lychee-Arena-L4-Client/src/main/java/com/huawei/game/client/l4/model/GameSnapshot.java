@@ -146,7 +146,11 @@ public class GameSnapshot {
         }
         updateObjectList(inquire.getJSONArray("contests"), contests);
         updateObjectList(inquire.getJSONArray("bounties"), bounties);
-        updateObjectList(inquire.getJSONArray("events"), events);
+        JSONArray eventStates = inquire.getJSONArray("events");
+        if (eventStates == null || eventStates.isEmpty()) {
+            eventStates = inquire.getJSONArray("messages");
+        }
+        updateObjectList(eventStates, events);
         updateObjectList(inquire.getJSONArray("actionResults"), actionResults);
         JSONObject weather = inquire.getJSONObject("weather");
         if (weather != null) {

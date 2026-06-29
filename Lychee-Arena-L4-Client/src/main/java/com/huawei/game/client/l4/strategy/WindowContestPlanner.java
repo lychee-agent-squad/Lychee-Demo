@@ -40,7 +40,7 @@ class WindowContestPlanner {
 
     private JSONObject activeContestForSelf(GameSnapshot snapshot, PlayerState self) {
         for (JSONObject contest : snapshot.getContests()) {
-            if (contest.getBooleanValue("resolved")) {
+            if (!isPlayableContest(contest)) {
                 continue;
             }
             if (contest.getIntValue("redPlayerId") == self.getPlayerId()
@@ -50,6 +50,26 @@ class WindowContestPlanner {
             }
         }
         return null;
+    }
+
+    private boolean isPlayableContest(JSONObject contest) {
+        if (contest == null || contest.getBooleanValue("resolved")) {
+            return false;
+        }
+        String contestId = upper(contest.getString("contestId"));
+        if (contestId.startsWith("SUPPRESSED:")) {
+            return false;
+        }
+        String status = upper(contest.getString("status"));
+        if ("SUPPRESSED".equals(status)
+                || "RESOLVED".equals(status)
+                || "ENDED".equals(status)
+                || "COMPLETED".equals(status)
+                || "DRAW".equals(status)) {
+            return false;
+        }
+        String winner = upper(contest.getString("winnerTeamId"));
+        return winner.isEmpty() || "NONE".equals(winner) || "PENDING".equals(winner);
     }
 
     private String chooseAffordableCard(JSONObject contest, PlayerState self, L4StrategyConfig config,
@@ -157,5 +177,9 @@ class WindowContestPlanner {
             return self.getGuardActionPoint() >= 1;
         }
         return false;
+    }
+
+    private String upper(String value) {
+        return value == null ? "" : value.trim().toUpperCase();
     }
 }

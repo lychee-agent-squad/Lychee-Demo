@@ -62,6 +62,88 @@ class L4StrategyDecisionTest {
     }
 
     @Test
+    void claimsCurrentResourceBeforeOpponentArrivesInsteadOfWaitingForContest() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        JSONObject start = new JSONObject(true);
+        start.put("nodes", array(
+                node("S07", "STATION", null),
+                node("S09", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S07", "S09", "ROAD", 40),
+                edge("S09", "S14", "ROAD", 40),
+                edge("S14", "S15", "ROAD", 10)));
+        snapshot.updateStart(start);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 188);
+        inquire.put("phase", "NORMAL");
+        JSONObject self = player(1002, "green", "IDLE", "S07", 90);
+        self.put("freshness", 89.0D);
+        inquire.put("players", array(
+                self,
+                movingPlayer(2002, "blue", "S05", "S07", 60)));
+        JSONObject s07 = node("S07", "STATION", null);
+        JSONObject stock = new JSONObject(true);
+        stock.put("ICE_BOX", 1);
+        s07.put("resourceStock", stock);
+        inquire.put("nodes", array(
+                s07,
+                node("S09", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", array());
+        snapshot.updateInquire(inquire);
+
+        ActionCommand action = new L4Strategy(L4StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+        assertThat(action.getResourceType()).isEqualTo("ICE_BOX");
+    }
+
+    @Test
+    void takesSpeedResourceFirstWhenOpponentIsStillMovingTowardCurrentNode() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        JSONObject start = new JSONObject(true);
+        start.put("nodes", array(
+                node("S07", "STATION", null),
+                node("S09", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S07", "S09", "ROAD", 40),
+                edge("S09", "S14", "ROAD", 40),
+                edge("S14", "S15", "ROAD", 10)));
+        snapshot.updateStart(start);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 188);
+        inquire.put("phase", "NORMAL");
+        inquire.put("players", array(
+                player(1002, "green", "IDLE", "S07", 30),
+                movingPlayer(2002, "blue", "S05", "S07", 60)));
+        JSONObject s07 = node("S07", "STATION", null);
+        JSONObject stock = new JSONObject(true);
+        stock.put("FAST_HORSE", 1);
+        s07.put("resourceStock", stock);
+        inquire.put("nodes", array(
+                s07,
+                node("S09", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", array());
+        snapshot.updateInquire(inquire);
+
+        ActionCommand action = new L4Strategy(L4StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_RESOURCE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S07");
+        assertThat(action.getResourceType()).isEqualTo("FAST_HORSE");
+    }
+
+    @Test
     void waitsWhenOpponentIsProcessingRequiredOpeningTransfer() {
         GameSnapshot snapshot = new GameSnapshot(1002);
         JSONObject start = startForOpeningRoadAndWaterChoice();
