@@ -26,7 +26,7 @@ class ResourcePlanner {
     }
 
     ActionCommand planHeldResource(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
-        if (self.hasResource("ICE_BOX") && self.getFreshness() < config.iceBoxFreshnessThreshold) {
+        if (self.hasResource("ICE_BOX") && shouldUseIceBoxNow(snapshot, self, config)) {
             return ActionCommand.useResource("ICE_BOX");
         }
         boolean holdHorseForTaskStart = shouldHoldHorseForReachableTaskStart(snapshot, self, config);
@@ -48,6 +48,35 @@ class ResourcePlanner {
             }
         }
         return null;
+    }
+
+    private boolean shouldUseIceBoxNow(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
+        double tempoSafeThreshold = Math.min(config.iceBoxFreshnessThreshold, 88.0D);
+        if (self.getFreshness() <= tempoSafeThreshold) {
+            return true;
+        }
+        if (snapshot.getRound() >= config.hardDeliveryClosureRound
+                && self.getFreshness() < config.iceBoxFreshnessThreshold) {
+            return true;
+        }
+        if (snapshot.getDurationRound() > 0
+                && snapshot.getDurationRound() - snapshot.getRound() <= 90
+                && self.getFreshness() < config.iceBoxFreshnessThreshold) {
+            return true;
+        }
+        return hasActiveHotWeather(snapshot)
+                && self.getFreshness() <= Math.min(config.iceBoxFreshnessThreshold, 92.0D);
+    }
+
+    private boolean hasActiveHotWeather(GameSnapshot snapshot) {
+        for (JSONObject weather : snapshot.getActiveWeather()) {
+            String type = upper(weather == null ? null : weather.getString("type"));
+            String region = upper(weather == null ? null : weather.getString("region"));
+            if ("HOT".equals(type) || "HOT".equals(region)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     ActionCommand claimSpeedResourceAtCurrentNode(GameSnapshot snapshot, PlayerState self,
@@ -614,6 +643,10 @@ class ResourcePlanner {
                 && task.getBooleanValue("active")
                 && !task.getBooleanValue("completed")
                 && !task.getBooleanValue("failed");
+    }
+
+    private String upper(String value) {
+        return value == null ? "" : value.trim().toUpperCase();
     }
 
     private static class NodeDistance {

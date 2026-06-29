@@ -37,6 +37,10 @@ class WindowObjectiveMemory {
                 rememberResolvedResource(data);
                 continue;
             }
+            if ("ACTION_REJECTED".equals(eventType)) {
+                rememberRejectedObject(data);
+                continue;
+            }
             if ("TASK_CONTEST_WIN".equals(eventType)) {
                 rememberLostTask(data, snapshot);
                 continue;
@@ -48,6 +52,14 @@ class WindowObjectiveMemory {
             if (key != null) {
                 drawCounts.put(key, drawCounts.getOrDefault(key, 0) + 1);
             }
+        }
+        for (JSONObject result : snapshot.getActionResults()) {
+            if (result != null && observedEventIds.add("ACTION_RESULT:" + eventIdentity(result))) {
+                rememberRejectedObject(result);
+            }
+        }
+        for (JSONObject contest : snapshot.getContests()) {
+            rememberSuppressedObject(contest);
         }
     }
 
@@ -96,6 +108,48 @@ class WindowObjectiveMemory {
         if (hasText(key) && key.startsWith("RESOURCE:")) {
             resolvedResourceKeys.add(key);
         }
+    }
+
+    private void rememberRejectedObject(JSONObject data) {
+        if (data == null) {
+            return;
+        }
+        String errorCode = data.getString("errorCode");
+        if (!"WINDOW_DRAW_RETRY_LIMIT".equals(errorCode) && !"OBJECT_BUSY".equals(errorCode)) {
+            return;
+        }
+        String key = normalizedObjectKey(data);
+        if (!hasText(key)) {
+            return;
+        }
+        if (key.startsWith("RESOURCE:")) {
+            resolvedResourceKeys.add(key);
+        } else if (key.startsWith("TASK:")) {
+            drawCounts.put(key, Math.max(DRAW_RETRY_LIMIT, drawCounts.getOrDefault(key, 0)));
+        }
+    }
+
+    private void rememberSuppressedObject(JSONObject data) {
+        if (data == null || !"SUPPRESSED".equals(firstText(data.getString("status"), "").trim().toUpperCase())) {
+            return;
+        }
+        String key = normalizedObjectKey(data);
+        if (!hasText(key)) {
+            return;
+        }
+        if (key.startsWith("RESOURCE:")) {
+            resolvedResourceKeys.add(key);
+        } else if (key.startsWith("TASK:")) {
+            drawCounts.put(key, Math.max(DRAW_RETRY_LIMIT, drawCounts.getOrDefault(key, 0)));
+        }
+    }
+
+    private String normalizedObjectKey(JSONObject data) {
+        String key = data.getString("objectKey");
+        if (!hasText(key)) {
+            key = objectKey(data);
+        }
+        return key;
     }
 
     private void rememberLostTask(JSONObject data, GameSnapshot snapshot) {

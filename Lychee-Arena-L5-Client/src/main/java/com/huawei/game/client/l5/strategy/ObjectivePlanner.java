@@ -67,6 +67,9 @@ class ObjectivePlanner {
             if (windowMemory != null && windowMemory.shouldAvoidTask(task.getString("taskId"))) {
                 continue;
             }
+            if (OpponentProcessAwareness.opponentProcessingTask(snapshot, task)) {
+                continue;
+            }
             if (shouldSkipNonPreferredRouteBucket(snapshot, self, config, windowMemory, task)) {
                 continue;
             }
@@ -114,6 +117,9 @@ class ObjectivePlanner {
                 continue;
             }
             if (windowMemory != null && windowMemory.shouldAvoidTask(task.getString("taskId"))) {
+                continue;
+            }
+            if (OpponentProcessAwareness.opponentProcessingTask(snapshot, task)) {
                 continue;
             }
             if (shouldSkipNonPreferredRouteBucket(snapshot, self, config, windowMemory, task)) {
@@ -344,6 +350,7 @@ class ObjectivePlanner {
         for (JSONObject candidate : snapshot.getTasks()) {
             if (taskIsOpenForSelf(candidate, self)
                     && (windowMemory == null || !windowMemory.shouldAvoidTask(candidate.getString("taskId")))
+                    && !OpponentProcessAwareness.opponentProcessingTask(snapshot, candidate)
                     && isPreferredRouteBucket(candidate, config)) {
                 return true;
             }

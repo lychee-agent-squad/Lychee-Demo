@@ -43,6 +43,7 @@ class TaskPlanner {
                 .filter(item -> hasEnoughTime(snapshot, item, 0))
                 .filter(item -> taskStartCostReady(item, self))
                 .filter(this::isDirectClaimTask)
+                .filter(item -> !OpponentProcessAwareness.opponentProcessingTask(snapshot, item))
                 .filter(item -> !shouldSkipCurrentTaskByRound(snapshot, self, config, item))
                 .filter(item -> !shouldSkipCurrentNonPreferredRouteBucket(snapshot, self, config, item))
                 .filter(item -> windowMemory == null || !windowMemory.shouldAvoidTask(item.getString("taskId")))
@@ -67,6 +68,9 @@ class TaskPlanner {
                 continue;
             }
             if (windowMemory != null && windowMemory.shouldAvoidTask(task.getString("taskId"))) {
+                continue;
+            }
+            if (OpponentProcessAwareness.opponentProcessingTask(snapshot, task)) {
                 continue;
             }
             String nodeId = task.getString("nodeId");

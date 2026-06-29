@@ -89,7 +89,7 @@ class RouteEvaluator {
         int percent = weatherAdjustedRoutePercent(snapshot, edge.getRouteType(),
                 config.routeTypeCostPercent.getOrDefault(edge.getRouteType(), 100), config);
         int cost = Math.max(1, distance * Math.max(1, percent) / 100);
-        if (!nextNodeId.equals(targetNodeId) && snapshot.isObstacle(nextNodeId)) {
+        if (snapshot.isObstacle(nextNodeId)) {
             cost += Math.max(0, config.obstacleRoutePenalty);
         }
         if (!nextNodeId.equals(targetNodeId) && snapshot.hasActiveEnemyGuard(nextNodeId)) {
@@ -148,7 +148,26 @@ class RouteEvaluator {
                 && ("MOUNTAIN_FOG".equals(type) || "MOUNTAIN".equals(region))) {
             return Math.max(active ? 35 : 0, config.mountainFogRoutePenaltyPercent);
         }
+        if ("HOT".equals(type) || "HOT".equals(region)) {
+            return hotFreshnessRiskPenalty(routeType, active);
+        }
         return 0;
+    }
+
+    private int hotFreshnessRiskPenalty(String routeType, boolean active) {
+        if ("BRANCH".equals(routeType)) {
+            return active ? 60 : 28;
+        }
+        if ("MOUNTAIN".equals(routeType)) {
+            return active ? 45 : 20;
+        }
+        if ("WATER".equals(routeType)) {
+            return active ? 35 : 16;
+        }
+        if ("ROAD".equals(routeType)) {
+            return active ? 12 : 6;
+        }
+        return active ? 20 : 8;
     }
 
     private boolean weatherStartsSoon(GameSnapshot snapshot, JSONObject weather, int lookaheadRounds) {

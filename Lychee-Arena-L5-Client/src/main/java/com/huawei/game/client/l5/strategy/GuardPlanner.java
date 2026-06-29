@@ -62,6 +62,10 @@ class GuardPlanner {
         if (snapshot.getRound() >= config.rushMinRound || self.getGoodFruit() < 2) {
             return false;
         }
+        if (snapshot.getRound() >= config.deliveryClosureRound
+                && self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure) {
+            return false;
+        }
         JSONObject guard = snapshot.guardAt(nodeId);
         if (guard != null && guard.getIntValue("defense") > 0) {
             return false;

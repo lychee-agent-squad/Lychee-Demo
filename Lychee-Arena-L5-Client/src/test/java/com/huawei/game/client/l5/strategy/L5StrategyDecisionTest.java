@@ -61,6 +61,67 @@ class L5StrategyDecisionTest {
         assertThat(action.getResourceType()).isEqualTo("SHORT_HORSE");
     }
 
+    @Test
+    void ignoresSuppressedWindowContestAfterRepeatedDraw() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForSuppressedTaskRoute());
+        snapshot.updateInquire(inquireAtSuppressedTaskWindow());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isNotEqualTo("WAIT");
+        assertThat(action.getSupplementalActions())
+                .noneMatch(item -> "WINDOW_CARD".equals(item.getAction()));
+    }
+
+    @Test
+    void holdsIceBoxWhenFreshnessIsStillPlayableAndTempoMatters() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForSuppressedTaskRoute());
+        snapshot.updateInquire(inquireWithHeldIceBoxOnDeliveryRoute());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getResourceType()).isNull();
+    }
+
+    @Test
+    void skipsCurrentTaskWhenOpponentAlreadyOwnsTheObjectLock() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForBusyTaskRace());
+        snapshot.updateInquire(inquireAtBusyTaskWithAlternativeAhead());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+    }
+
+    @Test
+    void avoidsClearingObstacleForTaskThatWillExpireAfterClear() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startWithExpiringObstacleTask());
+        snapshot.updateInquire(inquireBeforeExpiringObstacleTask());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S05");
+    }
+
+    @Test
+    void avoidsBranchDetourWhenHotWeatherWillBurnFreshness() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startWithHotBranchAndRoadChoices());
+        snapshot.updateInquire(inquireDuringHotWeatherWithBranchAndRoadTasks());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S03");
+    }
+
     private JSONObject startWithWeatherAndRoadChoices() {
         JSONObject start = new JSONObject(true);
         start.put("nodes", array(
@@ -147,6 +208,25 @@ class L5StrategyDecisionTest {
         return start;
     }
 
+    private JSONObject startForSuppressedTaskRoute() {
+        JSONObject start = new JSONObject(true);
+        start.put("durationRound", 600);
+        start.put("nodes", array(
+                node("S07", "STATION", null),
+                node("S09", "STATION", null),
+                node("S10", "STATION", null),
+                node("S11", "PASS", "PASS_TRANSFER"),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S07", "S09", "ROAD", 46),
+                edge("S09", "S10", "ROAD", 40),
+                edge("S10", "S11", "ROAD", 36),
+                edge("S11", "S14", "ROAD", 30),
+                edge("S14", "S15", "ROAD", 10)));
+        return start;
+    }
+
     private JSONObject inquireAtHorseResourceBeforeHorseTask() {
         JSONObject inquire = new JSONObject(true);
         inquire.put("round", 100);
@@ -195,6 +275,212 @@ class L5StrategyDecisionTest {
         inquire.put("tasks", array(
                 task("T_ROAD", "S03", "ROAD"),
                 task("T_MOUNTAIN", "S08", "MOUNTAIN")));
+        return inquire;
+    }
+
+    private JSONObject inquireAtSuppressedTaskWindow() {
+        JSONObject suppressed = new JSONObject(true);
+        suppressed.put("contestId", "SUPPRESSED:TASK:T_010");
+        suppressed.put("contestType", "TASK");
+        suppressed.put("status", "SUPPRESSED");
+        suppressed.put("targetNodeId", "S07");
+        suppressed.put("taskId", "T_010");
+        suppressed.put("objectKey", "TASK:T_010");
+        suppressed.put("remainRound", 14);
+        suppressed.put("redPlayerId", 2002);
+        suppressed.put("bluePlayerId", 1002);
+
+        JSONObject task = task("T_010", "S07", "ROAD");
+        task.put("expireRound", 321);
+        task.put("processType", "STATION_PROCESS");
+        task.put("processRound", 4);
+
+        JSONObject self = player(1002, "green", "IDLE", "S07", 90);
+        JSONObject resources = new JSONObject(true);
+        resources.put("ICE_BOX", 1);
+        self.put("resources", resources);
+        self.put("freshness", 89.0D);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 188);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                self,
+                player(2002, "blue", "IDLE", "S07", 90)));
+        JSONObject current = node("S07", "STATION", null);
+        JSONObject stock = new JSONObject(true);
+        stock.put("ICE_BOX", 1);
+        current.put("resourceStock", stock);
+        inquire.put("nodes", array(
+                current,
+                node("S09", "STATION", null),
+                node("S10", "STATION", null),
+                node("S11", "PASS", "PASS_TRANSFER"),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", array(task));
+        inquire.put("contests", array(suppressed));
+        return inquire;
+    }
+
+    private JSONObject inquireWithHeldIceBoxOnDeliveryRoute() {
+        JSONObject self = player(1002, "green", "IDLE", "S07", 90);
+        JSONObject resources = new JSONObject(true);
+        resources.put("ICE_BOX", 1);
+        self.put("resources", resources);
+        self.put("freshness", 89.0D);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 188);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                self,
+                player(2002, "blue", "IDLE", "S03", 90)));
+        inquire.put("nodes", array(
+                node("S07", "STATION", null),
+                node("S09", "STATION", null),
+                node("S10", "STATION", null),
+                node("S11", "PASS", "PASS_TRANSFER"),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", array());
+        return inquire;
+    }
+
+    private JSONObject startForBusyTaskRace() {
+        JSONObject start = new JSONObject(true);
+        start.put("durationRound", 600);
+        start.put("nodes", array(
+                node("S07", "STATION", null),
+                node("S09", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S07", "S09", "ROAD", 12),
+                edge("S09", "S14", "ROAD", 18),
+                edge("S14", "S15", "ROAD", 8)));
+        return start;
+    }
+
+    private JSONObject inquireAtBusyTaskWithAlternativeAhead() {
+        JSONObject opponent = player(2002, "blue", "PROCESSING", "S07", 60);
+        JSONObject currentProcess = new JSONObject(true);
+        currentProcess.put("processType", "CLAIM_TASK");
+        currentProcess.put("taskId", "T_BUSY");
+        currentProcess.put("targetTaskId", "T_BUSY");
+        currentProcess.put("targetNodeId", "S07");
+        opponent.put("currentProcess", currentProcess);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 172);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                player(1002, "green", "IDLE", "S07", 60),
+                opponent));
+        inquire.put("nodes", array(
+                node("S07", "STATION", null),
+                node("S09", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        JSONObject busy = task("T_BUSY", "S07", "ROAD");
+        busy.put("processType", "STATION_PROCESS");
+        busy.put("processRound", 4);
+        busy.put("expireRound", 260);
+        JSONObject ahead = task("T_AHEAD", "S09", "ROAD");
+        ahead.put("processType", "STATION_PROCESS");
+        ahead.put("processRound", 4);
+        ahead.put("expireRound", 320);
+        inquire.put("tasks", array(busy, ahead));
+        return inquire;
+    }
+
+    private JSONObject startWithExpiringObstacleTask() {
+        JSONObject start = new JSONObject(true);
+        start.put("durationRound", 600);
+        start.put("nodes", array(
+                node("S07", "STATION", null),
+                node("S08", "MOUNTAIN_PASS", null),
+                node("S05", "WATER_STATION", null),
+                node("S09", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S07", "S08", "MOUNTAIN", 1),
+                edge("S08", "S14", "MOUNTAIN", 12),
+                edge("S07", "S05", "WATER", 1),
+                edge("S05", "S09", "WATER", 8),
+                edge("S09", "S14", "ROAD", 12),
+                edge("S14", "S15", "ROAD", 8)));
+        return start;
+    }
+
+    private JSONObject inquireBeforeExpiringObstacleTask() {
+        JSONObject obstacle = node("S08", "MOUNTAIN_PASS", null);
+        obstacle.put("hasObstacle", true);
+        JSONObject expiring = task("T_EXPIRING", "S08", "MOUNTAIN");
+        expiring.put("processType", "STATION_PROCESS");
+        expiring.put("processRound", 4);
+        expiring.put("expireRound", 195);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 188);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        JSONObject self = player(1002, "green", "IDLE", "S07", 90);
+        self.put("goodFruit", 1);
+        inquire.put("players", array(
+                self,
+                player(2002, "blue", "IDLE", "S03", 90)));
+        inquire.put("nodes", array(
+                node("S07", "STATION", null),
+                obstacle,
+                node("S05", "WATER_STATION", null),
+                node("S09", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", array(expiring));
+        return inquire;
+    }
+
+    private JSONObject startWithHotBranchAndRoadChoices() {
+        JSONObject start = new JSONObject(true);
+        start.put("durationRound", 600);
+        start.put("nodes", array(
+                node("S01", null, null),
+                node("S02", null, null),
+                node("S03", null, null),
+                node("S15", "GATE", "VERIFY")));
+        start.put("edges", array(
+                edge("S01", "S02", "BRANCH", 8),
+                edge("S02", "S15", "BRANCH", 8),
+                edge("S01", "S03", "ROAD", 10),
+                edge("S03", "S15", "ROAD", 10)));
+        return start;
+    }
+
+    private JSONObject inquireDuringHotWeatherWithBranchAndRoadTasks() {
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 120);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                player(1002, "green", "IDLE", "S01", 0),
+                player(2002, "blue", "IDLE", "S01", 0)));
+        inquire.put("nodes", array(
+                node("S01", null, null),
+                node("S02", null, null),
+                node("S03", null, null),
+                node("S15", "GATE", "VERIFY")));
+        inquire.put("tasks", array(
+                task("T_BRANCH", "S02", "BRANCH"),
+                task("T_ROAD", "S03", "ROAD")));
+        JSONObject weather = new JSONObject(true);
+        weather.put("active", array(weather("HOT1", "HOT", "ALL", 100, 120)));
+        weather.put("forecast", new JSONArray());
+        inquire.put("weather", weather);
         return inquire;
     }
 

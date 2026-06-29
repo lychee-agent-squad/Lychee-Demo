@@ -176,6 +176,10 @@ public class PlayerState {
         return rushTacticUsedCount;
     }
 
+    public JSONObject getCurrentProcess() {
+        return currentProcess;
+    }
+
     public Map<String, Integer> getResources() {
         return resources;
     }
