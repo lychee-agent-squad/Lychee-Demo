@@ -1,0 +1,18 @@
+id: official-l0-registration-keepalive
+name: L0 Registration Keepalive
+tier: L0
+purpose: 只验证注册、ready 和空动作心跳，不验证策略强度
+focus:
+  - TCP 长连接
+  - 5 位长度前缀
+  - registration
+  - ready
+  - actions: [] 空动作心跳
+  - over 正常退出
+configurable:
+  - host
+  - port
+  - playerId
+  - playerName
+  - version
+entrypoint: com.huawei.game.demo.official.tier.l0.L0RegistrationKeepaliveClientApplication

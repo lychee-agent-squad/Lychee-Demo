@@ -6,6 +6,7 @@
 
 | Demo | 目标定位 | 当前状态 |
 | --- | --- | --- |
+| L0-registration-keepalive | 只验证注册、ready 和空动作心跳，不进入强度梯度 | 已实现；通信生命周期基线 |
 | L1-starter-blocker | 保证完赛，同时主动在关键节点阻挡对手 | 已实现；校准为与 D20 有来有回 |
 | L2-resource-interceptor | 资源争夺、资源否决和顺路阻挡 | 已实现；正反手样本稳定压过 D20 |
 | L3-score-raider | 任务抢分、资源辅助和处理点压制 | 已实现；对 D20 正向样本胜出 |
