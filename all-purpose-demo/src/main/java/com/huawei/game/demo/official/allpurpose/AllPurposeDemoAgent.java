@@ -66,6 +66,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
     private final Set<String> moveBlockedGuardNodes = new HashSet<>();
     private final Set<String> dispatchedSquadOrders = new HashSet<>();
     private final Map<String, Integer> processConflictCounts = new HashMap<>();
+    private final Map<String, Integer> processPriorityYieldRounds = new HashMap<>();
     private final Map<String, Integer> mirroredGiftDrawCounts = new HashMap<>();
     private final Map<String, String> contestTypesById = new HashMap<>();
     private final Set<String> seenWindowRevealKeys = new HashSet<>();
@@ -181,6 +182,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         moveBlockedGuardNodes.clear();
         dispatchedSquadOrders.clear();
         processConflictCounts.clear();
+        processPriorityYieldRounds.clear();
         mirroredGiftDrawCounts.clear();
         contestTypesById.clear();
         seenWindowRevealKeys.clear();
@@ -629,6 +631,14 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             if (round < processBackoffUntilRound) {
                 return Optional.of(decision(round, playerState, RoleActionCommand.waitAction(),
                         "PROCESS 同节点冲突后按 playerId 优先级让出处理窗口，避免双方锁步重试"));
+            }
+            if (opponentStationProcessRunning(inquireData, currentNodeId)) {
+                return Optional.of(decision(round, playerState, RoleActionCommand.waitAction(),
+                        "对手已占用当前处理站读条，等待释放后再提交 PROCESS"));
+            }
+            if (shouldYieldInitialProcessPriority(inquireData, currentNodeId, round)) {
+                return Optional.of(decision(round, playerState, RoleActionCommand.waitAction(),
+                        "同站同拍到达处理点，先按稳定优先级错峰一拍，避免直接触发 DOCK 三拍平局"));
             }
             return Optional.of(decision(round, playerState, RoleActionCommand.process(currentNodeId),
                     "到达强制处理站点，先提交 PROCESS，完成后再继续移动"));
@@ -4550,6 +4560,67 @@ public final class AllPurposeDemoAgent implements DemoAgent {
         return playerState(inquireData).map(player -> safeText(player.getString("currentNodeId"))).orElse("");
     }
 
+    private boolean opponentStationProcessRunning(JSONObject inquireData, String nodeId) {
+        OptionalInt remainingRound = opponentStationProcessRemainingRound(inquireData.getJSONArray("messages"),
+                nodeId);
+        if (remainingRound.isEmpty()) {
+            remainingRound = opponentStationProcessRemainingRound(inquireData.getJSONArray("events"), nodeId);
+        }
+        if (remainingRound.isPresent() && remainingRound.getAsInt() > 0) {
+            return true;
+        }
+        JSONArray players = inquireData.getJSONArray("players");
+        if (players == null || !hasText(nodeId)) {
+            return false;
+        }
+        for (int i = 0; i < players.size(); i++) {
+            JSONObject player = players.getJSONObject(i);
+            if (player == null || player.getIntValue("playerId") == playerId) {
+                continue;
+            }
+            if (nodeId.equals(player.getString("currentNodeId")) && "PROCESSING".equals(player.getString("state"))
+                    && !player.getBooleanValue("delivered") && !player.getBooleanValue("retired")) {
+                // 部分服务端帧只在玩家状态里标记 PROCESSING，不带 PROCESS_PROGRESS；这里保守避开对象占用。
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private OptionalInt opponentStationProcessRemainingRound(JSONArray entries, String nodeId) {
+        if (entries == null || !hasText(nodeId)) {
+            return OptionalInt.empty();
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            JSONObject entry = entries.getJSONObject(i);
+            JSONObject payload = payloadOrSelf(entry);
+            if (payload == null || payload.getIntValue("playerId") == playerId
+                    || !payload.containsKey("remainingRound")) {
+                continue;
+            }
+            String targetNodeId = firstText(payload, "targetNodeId", "nodeId");
+            if (!nodeId.equals(targetNodeId) || !isStationProcessType(payload.getString("processType"))) {
+                continue;
+            }
+            return OptionalInt.of(Math.max(0, payload.getIntValue("remainingRound")));
+        }
+        return OptionalInt.empty();
+    }
+
+    private boolean shouldYieldInitialProcessPriority(JSONObject inquireData, String nodeId, int round) {
+        if (!shouldYieldProcessPriority(inquireData, nodeId)) {
+            return false;
+        }
+        int retryWindow = Math.max(2, processRoundAt(inquireData, nodeId) + 1);
+        Integer lastYieldRound = processPriorityYieldRounds.get(nodeId);
+        if (lastYieldRound != null && round - lastYieldRound <= retryWindow) {
+            // 如果对手只是停在同一节点但没有发起 PROCESS，只让一拍，避免被静止对手永久拖住。
+            return false;
+        }
+        processPriorityYieldRounds.put(nodeId, round);
+        return true;
+    }
+
     private boolean shouldYieldProcessPriority(JSONObject inquireData, String targetNodeId) {
         String nodeId = hasText(targetNodeId)
                 ? targetNodeId
@@ -4679,6 +4750,7 @@ public final class AllPurposeDemoAgent implements DemoAgent {
             if (hasText(nodeId)) {
                 processedStations.add(nodeId);
                 processConflictCounts.remove(nodeId);
+                processPriorityYieldRounds.remove(nodeId);
             }
         }
     }

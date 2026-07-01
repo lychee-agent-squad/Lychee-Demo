@@ -104,6 +104,37 @@ class AllPurposeDemoAgentTest {
     }
 
     @Test
+    void sharedProcessStationYieldsBeforeOpeningWindowForLowerPriorityPlayer() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(2);
+
+        JSONObject response = JSON.parseObject(agent.onInquire(inquireAtSharedProcessStation(2, 1, "IDLE")));
+        JSONArray actions = response.getJSONObject("msg_data").getJSONArray("actions");
+
+        assertThat(actions.getJSONObject(0).getString("action")).isEqualTo("WAIT");
+    }
+
+    @Test
+    void sharedProcessStationPriorityPlayerProcessesBeforeOpeningWindow() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
+
+        JSONObject response = JSON.parseObject(agent.onInquire(inquireAtSharedProcessStation(1, 2, "IDLE")));
+        JSONArray actions = response.getJSONObject("msg_data").getJSONArray("actions");
+
+        assertThat(actions.getJSONObject(0).getString("action")).isEqualTo("PROCESS");
+        assertThat(actions.getJSONObject(0).getString("targetNodeId")).isEqualTo("S02");
+    }
+
+    @Test
+    void sharedProcessStationWaitsWhileOpponentStationProcessIsRunning() {
+        AllPurposeDemoAgent agent = new AllPurposeDemoAgent(2);
+
+        JSONObject response = JSON.parseObject(agent.onInquire(inquireAtSharedProcessStation(2, 1, "PROCESSING")));
+        JSONArray actions = response.getJSONObject("msg_data").getJSONArray("actions");
+
+        assertThat(actions.getJSONObject(0).getString("action")).isEqualTo("WAIT");
+    }
+
+    @Test
     void moveProcessRequiredClearsCompletedStationAndRetriesCurrentProcessNode() {
         AllPurposeDemoAgent agent = new AllPurposeDemoAgent(1);
 
@@ -5255,6 +5286,81 @@ class AllPurposeDemoAgentTest {
                   "contests": []
                 }
                 """.formatted(round, playerId));
+    }
+
+    private static JSONObject inquireAtSharedProcessStation(int selfPlayerId, int opponentPlayerId,
+                                                            String opponentState) {
+        boolean opponentProcessing = "PROCESSING".equals(opponentState);
+        return JSON.parseObject("""
+                {
+                  "matchId": "M-SHARED-PROCESS",
+                  "round": 42,
+                  "weather": {
+                    "active": [],
+                    "forecast": []
+                  },
+                  "nodes": [
+                    {
+                      "nodeId": "S02",
+                      "processType": "TRANSFER",
+                      "processRound": 4,
+                      "hasObstacle": false
+                    }
+                  ],
+                  "edges": [],
+                  "players": [
+                    {
+                      "playerId": %d,
+                      "teamId": "RED",
+                      "state": "IDLE",
+                      "currentNodeId": "S02",
+                      "nextNodeId": "",
+                      "verified": false,
+                      "delivered": false,
+                      "freshness": 97.68,
+                      "goodFruit": 100,
+                      "badFruit": 0,
+                      "guardActionPoint": 4,
+                      "rushTacticUsedCount": 0,
+                      "resources": {},
+                      "buffs": []
+                    },
+                    {
+                      "playerId": %d,
+                      "teamId": "BLUE",
+                      "state": "%s",
+                      "currentNodeId": "S02",
+                      "nextNodeId": "",
+                      "verified": false,
+                      "delivered": false,
+                      "freshness": 97.68,
+                      "goodFruit": 100,
+                      "badFruit": 0,
+                      "guardActionPoint": 4,
+                      "rushTacticUsedCount": 0,
+                      "resources": {},
+                      "buffs": []
+                    }
+                  ],
+                  "messages": %s,
+                  "tasks": [],
+                  "contests": []
+                }
+                """.formatted(selfPlayerId, opponentPlayerId, opponentState,
+                opponentProcessing ? """
+                        [
+                          {
+                            "type": "PROCESS_PROGRESS",
+                            "round": 42,
+                            "payload": {
+                              "playerId": %d,
+                              "processType": "TRANSFER",
+                              "targetNodeId": "S02",
+                              "remainingRound": 3
+                            }
+                          }
+                        ]
+                        """.formatted(opponentPlayerId) : "[]"));
     }
 
     private static JSONObject inquireWithProcessCompleteAtS02(int playerId, int round) {
