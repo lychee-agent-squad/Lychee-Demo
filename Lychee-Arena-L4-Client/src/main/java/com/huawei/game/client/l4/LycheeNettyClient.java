@@ -161,7 +161,12 @@ public class LycheeNettyClient {
         }
 
         private void send(ChannelHandlerContext ctx, String name, JSONObject payload) {
-            ctx.writeAndFlush(Unpooled.wrappedBuffer(ArenaProtocol.frameBytes(name, payload)));
+            byte[] frame = ArenaProtocol.frameBytes(name, payload);
+            if ("action".equals(name)) {
+                LOGGER.info("Send L4 action payloadBytes={} actions={}",
+                        Math.max(0, frame.length - 5), payload.getJSONArray("actions"));
+            }
+            ctx.writeAndFlush(Unpooled.wrappedBuffer(frame));
         }
 
         @Override

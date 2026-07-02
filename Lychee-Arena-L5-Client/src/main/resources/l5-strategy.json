@@ -5,7 +5,7 @@
   "deliveryClosureRound": 80,
   "hardDeliveryClosureRound": 500,
   "minTaskScoreBeforeDeliveryClosure": 90,
-  "targetTaskScoreBeforeDelivery": 120,
+  "targetTaskScoreBeforeDelivery": 180,
   "latestTaskRound": 430,
   "strongTaskScoreClosureThreshold": 90,
   "strongTaskScoreClosureRound": 430,

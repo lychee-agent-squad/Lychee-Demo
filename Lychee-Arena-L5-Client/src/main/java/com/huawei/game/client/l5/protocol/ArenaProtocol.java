@@ -20,6 +20,10 @@ public class ArenaProtocol {
         return String.format(Locale.ENGLISH, "%05d%s", body.getBytes(StandardCharsets.UTF_8).length, body);
     }
 
+    public static byte[] frameBytes(String messageName, Object messageData) {
+        return frame(messageName, messageData).getBytes(StandardCharsets.UTF_8);
+    }
+
     public List<ArenaFrame> receive(String chunk) {
         if (chunk != null && !chunk.isEmpty()) {
             buffer.append(chunk);

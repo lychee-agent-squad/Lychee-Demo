@@ -11,6 +11,8 @@ import java.util.List;
 class MainConvoyPlanner {
     private static final int DELIVERY_CLOSURE_HOP_LIMIT = 2;
     private static final int DELIVERY_SAFETY_BUFFER_ROUNDS = 45;
+    private static final int CURRENT_TASK_DELIVERY_SAFETY_BUFFER_ROUNDS = 20;
+    private static final int CURRENT_TASK_ESTIMATE_TOLERANCE_ROUNDS = 45;
     private static final int UNREACHABLE = Integer.MAX_VALUE / 4;
 
     private final ResourcePlanner resourcePlanner;
@@ -51,6 +53,11 @@ class MainConvoyPlanner {
         }
         if (config.terminalNodeId.equals(self.getCurrentNodeId()) && self.isVerified()) {
             return ActionCommand.deliver();
+        }
+
+        ActionCommand safeCurrentTask = safeCurrentTaskDuringDeliveryClosure(snapshot, self, config, windowMemory);
+        if (safeCurrentTask != null) {
+            return safeCurrentTask;
         }
 
         ActionCommand urgentDelivery = urgentDeliveryClosureAction(snapshot, self, config);
@@ -132,6 +139,10 @@ class MainConvoyPlanner {
 
         String target = routePlanner.chooseTarget(snapshot, self, config, windowMemory);
         String nextHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), target, config);
+        ActionCommand requiredProcess = requiredProcessBeforeMove(snapshot, self, config, nextHop);
+        if (requiredProcess != null) {
+            return requiredProcess;
+        }
 
         ActionCommand guard = snapshot.isRushPhase() && !snapshot.hasActiveEnemyGuard(nextHop)
                 ? null
@@ -147,6 +158,29 @@ class MainConvoyPlanner {
             return ActionCommand.move(nextHop);
         }
         return ActionCommand.waitAction();
+    }
+
+    private ActionCommand requiredProcessBeforeMove(GameSnapshot snapshot, PlayerState self,
+                                                    L5StrategyConfig config, String nextHop) {
+        if (nextHop == null) {
+            return null;
+        }
+        JSONObject current = snapshot.node(self.getCurrentNodeId());
+        String processType = current == null ? null : current.getString("processType");
+        if (!hasText(processType) || "VERIFY".equals(processType)) {
+            return null;
+        }
+        processType = processType.trim().toUpperCase();
+        if (processPlanner.hasSubmittedOrCompletedProcess(self.getCurrentNodeId(), processType)) {
+            return null;
+        }
+        if ("BOARD".equals(processType)) {
+            return ActionCommand.dock(self.getCurrentNodeId());
+        }
+        if (config.dockProcessTypes.contains(processType) || config.normalProcessTypes.contains(processType)) {
+            return ActionCommand.process(self.getCurrentNodeId());
+        }
+        return null;
     }
 
     private ActionCommand continueMovingAction(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
@@ -206,6 +240,110 @@ class MainConvoyPlanner {
             return ActionCommand.clear(nextHop);
         }
         return ActionCommand.move(nextHop);
+    }
+
+    private ActionCommand safeCurrentTaskDuringDeliveryClosure(GameSnapshot snapshot, PlayerState self,
+                                                               L5StrategyConfig config,
+                                                               WindowObjectiveMemory windowMemory) {
+        if (!mustPrioritizeDelivery(snapshot, self, config)) {
+            return null;
+        }
+        JSONObject task = bestOpenCurrentTask(snapshot, self, windowMemory);
+        if (task == null || !canSafelyTakeCurrentTaskBeforeDelivery(snapshot, self, config, task)) {
+            return null;
+        }
+        ActionCommand taskStartResource = resourcePlanner.claimTaskStartResourceAtCurrentNode(snapshot, self, windowMemory);
+        if (taskStartResource != null) {
+            return taskStartResource;
+        }
+        return ActionCommand.claimTask(task.getString("taskId"));
+    }
+
+    private boolean canSafelyTakeCurrentTaskBeforeDelivery(GameSnapshot snapshot, PlayerState self,
+                                                           L5StrategyConfig config, JSONObject task) {
+        int estimate = estimateRemainingDeliveryRounds(snapshot, self, config);
+        if (estimate >= UNREACHABLE) {
+            return false;
+        }
+        int taskCost = taskActionRounds(task) + taskStartResourceCost(self, task);
+        if (!canCompleteTaskBeforeExpire(snapshot, task, taskCost)) {
+            return false;
+        }
+        int remaining = Math.max(0, snapshot.getDurationRound() - snapshot.getRound());
+        return estimate + taskCost + currentTaskDeliverySafetyBuffer(self, config, task)
+                <= remaining + currentTaskEstimateTolerance(self, config, task);
+    }
+
+    private int currentTaskDeliverySafetyBuffer(PlayerState self, L5StrategyConfig config, JSONObject task) {
+        int taskScore = task == null ? 0 : task.getIntValue("score");
+        if (self.getTaskScore() < taskScoreTarget(config) && taskScore >= 30) {
+            return CURRENT_TASK_DELIVERY_SAFETY_BUFFER_ROUNDS;
+        }
+        return DELIVERY_SAFETY_BUFFER_ROUNDS;
+    }
+
+    private int currentTaskEstimateTolerance(PlayerState self, L5StrategyConfig config, JSONObject task) {
+        int taskScore = task == null ? 0 : task.getIntValue("score");
+        if (self.getTaskScore() < taskScoreTarget(config) && taskScore >= 30) {
+            return CURRENT_TASK_ESTIMATE_TOLERANCE_ROUNDS;
+        }
+        return 0;
+    }
+
+    private JSONObject bestOpenCurrentTask(GameSnapshot snapshot, PlayerState self, WindowObjectiveMemory windowMemory) {
+        JSONObject best = null;
+        for (JSONObject task : snapshot.getTasks()) {
+            if (!isOpenCurrentTask(task, self, windowMemory)) {
+                continue;
+            }
+            if (best == null || task.getIntValue("score") > best.getIntValue("score")) {
+                best = task;
+            }
+        }
+        return best;
+    }
+
+    private boolean isOpenCurrentTask(JSONObject task, PlayerState self, WindowObjectiveMemory windowMemory) {
+        return task != null
+                && self.getCurrentNodeId().equals(task.getString("nodeId"))
+                && (!task.containsKey("active") || task.getBooleanValue("active"))
+                && !task.getBooleanValue("completed")
+                && !task.getBooleanValue("failed")
+                && (task.getIntValue("ownerPlayerId") == 0
+                || task.getIntValue("ownerPlayerId") == self.getPlayerId())
+                && (task.getDoubleValue("requiredFreshness") <= 0.0D
+                || self.getFreshness() >= task.getDoubleValue("requiredFreshness"))
+                && !"RUSH_VERIFY_GATE".equals(task.getString("processType"))
+                && !"DELIVER_FRESHNESS_CHECK".equals(task.getString("processType"))
+                && (windowMemory == null || !windowMemory.shouldAvoidTask(task.getString("taskId")));
+    }
+
+    private int taskStartResourceCost(PlayerState self, JSONObject task) {
+        if (!requiresHorseResource(task)
+                || self.hasResource("FAST_HORSE")
+                || self.hasResource("SHORT_HORSE")) {
+            return 0;
+        }
+        return 2;
+    }
+
+    private boolean canCompleteTaskBeforeExpire(GameSnapshot snapshot, JSONObject task, int costRounds) {
+        int expireRound = task == null ? 0 : task.getIntValue("expireRound");
+        return expireRound <= 0 || snapshot.getRound() + Math.max(1, costRounds) < expireRound;
+    }
+
+    private int taskActionRounds(JSONObject task) {
+        int configured = task == null ? 0 : Math.max(task.getIntValue("processRound"),
+                Math.max(task.getIntValue("processRounds"), task.getIntValue("durationRounds")));
+        return Math.max(1, configured);
+    }
+
+    private boolean requiresHorseResource(JSONObject task) {
+        if (task == null) {
+            return false;
+        }
+        return "T06".equals(task.getString("taskTemplateId"))
+                || "WIN_HORSE_WINDOW".equals(task.getString("processType"));
     }
 
     private boolean mustPrioritizeDelivery(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {

@@ -122,6 +122,18 @@ class L5StrategyDecisionTest {
         assertThat(action.getTargetNodeId()).isEqualTo("S03");
     }
 
+    @Test
+    void claimsSafeCurrentTaskBeforeLeavingDuringDeliveryClosure() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForLateSafeTaskClosure());
+        snapshot.updateInquire(inquireAtSafeCurrentTaskDuringClosure());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("T_SAFE_CURRENT");
+    }
+
     private JSONObject startWithWeatherAndRoadChoices() {
         JSONObject start = new JSONObject(true);
         start.put("nodes", array(
@@ -481,6 +493,37 @@ class L5StrategyDecisionTest {
         weather.put("active", array(weather("HOT1", "HOT", "ALL", 100, 120)));
         weather.put("forecast", new JSONArray());
         inquire.put("weather", weather);
+        return inquire;
+    }
+
+    private JSONObject startForLateSafeTaskClosure() {
+        JSONObject start = new JSONObject(true);
+        start.put("durationRound", 600);
+        start.put("nodes", array(
+                node("S07", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S07", "S14", "ROAD", 20),
+                edge("S14", "S15", "ROAD", 10)));
+        return start;
+    }
+
+    private JSONObject inquireAtSafeCurrentTaskDuringClosure() {
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 431);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                player(1002, "green", "IDLE", "S07", 90),
+                player(2002, "blue", "IDLE", "S03", 90)));
+        inquire.put("nodes", array(
+                node("S07", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        JSONObject task = task("T_SAFE_CURRENT", "S07", "ROAD");
+        task.put("expireRound", 560);
+        inquire.put("tasks", array(task));
         return inquire;
     }
 

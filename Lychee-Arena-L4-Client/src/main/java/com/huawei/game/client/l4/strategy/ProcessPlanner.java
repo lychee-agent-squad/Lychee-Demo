@@ -46,11 +46,11 @@ class ProcessPlanner {
         if (opponentProcessingSameNode(snapshot, self)) {
             return ActionCommand.waitAction();
         }
-        if (opponentWaitingAtSameProcessNode(snapshot, self) && !isOwnProcessRetrySlot(snapshot, self)) {
+        if (opponentWaitingAtSameProcessNode(snapshot, self) && !isOwnProcessRetrySlot(snapshot, self, processKey)) {
             return ActionCommand.waitAction();
         }
         if (isProcessConflictBackoffActive(snapshot, processKey)) {
-            if (!isOwnProcessRetrySlot(snapshot, self)) {
+            if (!isOwnProcessRetrySlot(snapshot, self, processKey)) {
                 return ActionCommand.waitAction();
             }
             submittedProcesses.add(processKey);
@@ -147,8 +147,38 @@ class ProcessPlanner {
         return true;
     }
 
-    private boolean isOwnProcessRetrySlot(GameSnapshot snapshot, PlayerState self) {
-        return Math.floorMod(snapshot.getRound(), 3) == Math.floorMod(self.getPlayerId() + 1, 3);
+    private boolean isOwnProcessRetrySlot(GameSnapshot snapshot, PlayerState self, String processKey) {
+        int ownSlot = retrySlot(snapshot, processKey, self.getPlayerId());
+        PlayerState opponent = snapshot.getOpponent();
+        if (opponent != null
+                && opponent.getPlayerId() != self.getPlayerId()
+                && self.getCurrentNodeId().equals(opponent.getCurrentNodeId())
+                && ownSlot == retrySlot(snapshot, processKey, opponent.getPlayerId())) {
+            int baseSlot = Math.floorMod(stableHash(snapshot.getMatchId() + ":" + processKey), 3);
+            long ownRank = unsignedHash(snapshot.getMatchId() + ":" + processKey + ":" + self.getPlayerId());
+            long opponentRank = unsignedHash(snapshot.getMatchId() + ":" + processKey + ":" + opponent.getPlayerId());
+            ownSlot = Math.floorMod(baseSlot + (Long.compareUnsigned(ownRank, opponentRank) <= 0 ? 0 : 1), 3);
+        }
+        return Math.floorMod(snapshot.getRound(), 3) == ownSlot;
+    }
+
+    private int retrySlot(GameSnapshot snapshot, String processKey, int playerId) {
+        return Math.floorMod(stableHash(snapshot.getMatchId() + ":" + processKey + ":" + playerId), 3);
+    }
+
+    private long unsignedHash(String value) {
+        return Integer.toUnsignedLong(stableHash(value));
+    }
+
+    private int stableHash(String value) {
+        int hash = 17;
+        if (value == null) {
+            return hash;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            hash = 31 * hash + value.charAt(i);
+        }
+        return hash;
     }
 
     private boolean hasProcessCompleteEvent(GameSnapshot snapshot, PlayerState self) {

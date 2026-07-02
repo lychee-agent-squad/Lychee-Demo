@@ -13,7 +13,7 @@ public class L5StrategyConfig {
     public int deliveryClosureRound = 80;
     public int hardDeliveryClosureRound = 500;
     public int minTaskScoreBeforeDeliveryClosure = 90;
-    public int targetTaskScoreBeforeDelivery = 120;
+    public int targetTaskScoreBeforeDelivery = 180;
     public int latestTaskRound = 430;
     public int strongTaskScoreClosureThreshold = 90;
     public int strongTaskScoreClosureRound = 430;

@@ -39,6 +39,8 @@ class WindowContestPlanner {
     }
 
     private JSONObject activeContestForSelf(GameSnapshot snapshot, PlayerState self) {
+        JSONObject best = null;
+        int bestPriority = Integer.MIN_VALUE;
         for (JSONObject contest : snapshot.getContests()) {
             if (!isPlayableContest(contest)) {
                 continue;
@@ -46,10 +48,34 @@ class WindowContestPlanner {
             if (contest.getIntValue("redPlayerId") == self.getPlayerId()
                     || contest.getIntValue("bluePlayerId") == self.getPlayerId()
                     || contest.getIntValue("initiatorPlayerId") == self.getPlayerId()) {
-                return contest;
+                int priority = contestPriority(contest);
+                if (best == null || priority > bestPriority) {
+                    best = contest;
+                    bestPriority = priority;
+                }
             }
         }
-        return null;
+        return best;
+    }
+
+    private int contestPriority(JSONObject contest) {
+        String type = contest == null ? "" : contest.getString("contestType");
+        if ("GATE".equals(type) || "PASS".equals(type)) {
+            return 100;
+        }
+        if ("TASK".equals(type)) {
+            return 90;
+        }
+        if ("DOCK".equals(type)) {
+            return 80;
+        }
+        if ("RESOURCE".equals(type)) {
+            return "FAST_HORSE".equals(contest.getString("resourceType")) ? 75 : 60;
+        }
+        if ("OBSTACLE".equals(type)) {
+            return 55;
+        }
+        return 10;
     }
 
     private boolean isPlayableContest(JSONObject contest) {

@@ -4,9 +4,11 @@ import com.alibaba.fastjson.JSONObject;
 import com.huawei.game.client.l5.model.ActionCommand;
 import com.huawei.game.client.l5.model.GameSnapshot;
 import com.huawei.game.client.l5.protocol.ArenaFrame;
+import com.huawei.game.client.l5.protocol.ArenaFrameDecoder;
 import com.huawei.game.client.l5.protocol.ArenaProtocol;
 import com.huawei.game.client.l5.strategy.ClientStrategy;
 import io.netty.bootstrap.Bootstrap;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
@@ -16,13 +18,9 @@ import io.netty.channel.SimpleChannelInboundHandler;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
-import io.netty.handler.codec.string.StringDecoder;
-import io.netty.handler.codec.string.StringEncoder;
-import io.netty.util.CharsetUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 public class LycheeNettyClient {
@@ -46,8 +44,7 @@ public class LycheeNettyClient {
                     .handler(new ChannelInitializer<SocketChannel>() {
                         @Override
                         protected void initChannel(SocketChannel channel) {
-                            channel.pipeline().addLast(new StringDecoder(CharsetUtil.UTF_8));
-                            channel.pipeline().addLast(new StringEncoder(CharsetUtil.UTF_8));
+                            channel.pipeline().addLast(new ArenaFrameDecoder());
                             channel.pipeline().addLast(new ClientHandler(options, strategy));
                         }
                     });
@@ -105,10 +102,9 @@ public class LycheeNettyClient {
         return current.getMessage() == null ? current.getClass().getSimpleName() : current.getMessage();
     }
 
-    private static class ClientHandler extends SimpleChannelInboundHandler<String> {
+    private static class ClientHandler extends SimpleChannelInboundHandler<ArenaFrame> {
         private final ClientOptions options;
         private final ClientStrategy strategy;
-        private final ArenaProtocol protocol = new ArenaProtocol();
         private final GameSnapshot snapshot;
 
         private ClientHandler(ClientOptions options, ClientStrategy strategy) {
@@ -123,11 +119,8 @@ public class LycheeNettyClient {
         }
 
         @Override
-        protected void channelRead0(ChannelHandlerContext ctx, String msg) {
-            List<ArenaFrame> frames = protocol.receive(msg);
-            for (ArenaFrame frame : frames) {
-                handleFrame(ctx, frame);
-            }
+        protected void channelRead0(ChannelHandlerContext ctx, ArenaFrame frame) {
+            handleFrame(ctx, frame);
         }
 
         private void handleFrame(ChannelHandlerContext ctx, ArenaFrame frame) {
@@ -168,7 +161,12 @@ public class LycheeNettyClient {
         }
 
         private void send(ChannelHandlerContext ctx, String name, JSONObject payload) {
-            ctx.writeAndFlush(ArenaProtocol.frame(name, payload));
+            byte[] frame = ArenaProtocol.frameBytes(name, payload);
+            if ("action".equals(name)) {
+                LOGGER.info("Send L5 action payloadBytes={} actions={}",
+                        Math.max(0, frame.length - 5), payload.getJSONArray("actions"));
+            }
+            ctx.writeAndFlush(Unpooled.wrappedBuffer(frame));
         }
 
         @Override
