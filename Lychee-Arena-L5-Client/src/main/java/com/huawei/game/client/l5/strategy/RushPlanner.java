@@ -66,3 +66,4 @@ class RushPlanner {
         return snapshot.isRushPhase() && self.getRushTacticUsedCount() == 0;
     }
 }
+

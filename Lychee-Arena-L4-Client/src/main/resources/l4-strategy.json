@@ -3,17 +3,15 @@
   "terminalNodeId": "",
   "rushMinRound": 360,
   "deliveryClosureRound": 80,
-  "hardDeliveryClosureRound": 420,
-  "minTaskScoreBeforeDeliveryClosure": 60,
-  "targetTaskScoreBeforeDelivery": 180,
-  "latestTaskRound": 360,
-  "strongTaskScoreClosureThreshold": 60,
-  "strongTaskScoreClosureRound": 360,
-  "preferredRouteTaskScoreThreshold": 90,
-  "preferredRouteBucketBonus": 900,
-  "preferredTaskRouteBuckets": [
-    "ROAD"
-  ],
+  "hardDeliveryClosureRound": 500,
+  "minTaskScoreBeforeDeliveryClosure": 90,
+  "targetTaskScoreBeforeDelivery": 135,
+  "latestTaskRound": 430,
+  "strongTaskScoreClosureThreshold": 90,
+  "strongTaskScoreClosureRound": 430,
+  "preferredRouteTaskScoreThreshold": 135,
+  "preferredRouteBucketBonus": 2400,
+  "preferredTaskRouteBuckets": ["WATER"],
   "iceBoxFreshnessThreshold": 96.0,
   "rushProtectFreshnessThreshold": 70.0,
   "rushSpeedFreshnessFloor": 62.0,
@@ -33,7 +31,7 @@
     "ROAD": 138,
     "BRANCH": 155,
     "WATER": 125,
-    "MOUNTAIN": 178
+    "MOUNTAIN": 210
   },
   "resourceValue": {
     "FAST_HORSE": 120,

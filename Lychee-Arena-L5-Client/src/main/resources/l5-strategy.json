@@ -5,13 +5,13 @@
   "deliveryClosureRound": 80,
   "hardDeliveryClosureRound": 500,
   "minTaskScoreBeforeDeliveryClosure": 90,
-  "targetTaskScoreBeforeDelivery": 180,
+  "targetTaskScoreBeforeDelivery": 135,
   "latestTaskRound": 430,
   "strongTaskScoreClosureThreshold": 90,
   "strongTaskScoreClosureRound": 430,
-  "preferredRouteTaskScoreThreshold": 60,
-  "preferredRouteBucketBonus": 0,
-  "preferredTaskRouteBuckets": [],
+  "preferredRouteTaskScoreThreshold": 135,
+  "preferredRouteBucketBonus": 2400,
+  "preferredTaskRouteBuckets": ["WATER"],
   "iceBoxFreshnessThreshold": 96.0,
   "rushProtectFreshnessThreshold": 70.0,
   "rushSpeedFreshnessFloor": 62.0,
@@ -31,7 +31,7 @@
     "ROAD": 138,
     "BRANCH": 155,
     "WATER": 125,
-    "MOUNTAIN": 178
+    "MOUNTAIN": 210
   },
   "resourceValue": {
     "FAST_HORSE": 120,
@@ -79,3 +79,4 @@
     "DEFAULT": ["BING_ZHENG", "YAN_DIE", "XIAN_GONG", "QIANG_XING"]
   }
 }
+

@@ -41,10 +41,8 @@ class TaskPlanner {
                         || self.getFreshness() >= item.getDoubleValue("requiredFreshness"))
                 .filter(item -> !timedOnly || item.getIntValue("expireRound") > snapshot.getRound())
                 .filter(item -> hasEnoughTime(snapshot, item, 0))
-                .filter(item -> taskStartCostReady(item, self))
+                .filter(item -> taskStartCostReady(snapshot, item, self, windowMemory))
                 .filter(this::isDirectClaimTask)
-                .filter(item -> !OpponentProcessAwareness.opponentProcessingTask(snapshot, item))
-                .filter(item -> !shouldSkipLowOddsCurrentTaskRace(snapshot, self, config, item))
                 .filter(item -> !shouldSkipCurrentTaskByRound(snapshot, self, config, item))
                 .filter(item -> !shouldSkipCurrentNonPreferredRouteBucket(snapshot, self, config, item))
                 .filter(item -> windowMemory == null || !windowMemory.shouldAvoidTask(item.getString("taskId")))
@@ -69,9 +67,6 @@ class TaskPlanner {
                 continue;
             }
             if (windowMemory != null && windowMemory.shouldAvoidTask(task.getString("taskId"))) {
-                continue;
-            }
-            if (OpponentProcessAwareness.opponentProcessingTask(snapshot, task)) {
                 continue;
             }
             String nodeId = task.getString("nodeId");
@@ -137,11 +132,30 @@ class TaskPlanner {
         return isDirectClaimTask(task);
     }
 
-    private boolean taskStartCostReady(JSONObject task, PlayerState self) {
-        if (!requiresHorseResource(task)) {
+    boolean taskStartCostReady(GameSnapshot snapshot, JSONObject task, PlayerState self,
+                               WindowObjectiveMemory windowMemory) {
+        if (!requiresHorseResource(task)
+                && !looksLikeHorseTaskAfterLostSpeedContest(snapshot, task, self, windowMemory)) {
             return true;
         }
         return self.hasResource("FAST_HORSE") || self.hasResource("SHORT_HORSE");
+    }
+
+    boolean taskStartCostCanBePrepared(GameSnapshot snapshot, JSONObject task, PlayerState self,
+                                       WindowObjectiveMemory windowMemory) {
+        if (taskStartCostReady(snapshot, task, self, windowMemory)) {
+            return true;
+        }
+        JSONObject node = snapshot == null || self == null ? null : snapshot.node(self.getCurrentNodeId());
+        JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
+        if (stock == null) {
+            return false;
+        }
+        boolean canClaimFastHorse = stock.getIntValue("FAST_HORSE") > 0
+                && (windowMemory == null || !windowMemory.shouldAvoidResource(self.getCurrentNodeId(), "FAST_HORSE"));
+        boolean canClaimShortHorse = stock.getIntValue("SHORT_HORSE") > 0
+                && (windowMemory == null || !windowMemory.shouldAvoidResource(self.getCurrentNodeId(), "SHORT_HORSE"));
+        return canClaimFastHorse || canClaimShortHorse;
     }
 
     private boolean requiresHorseResource(JSONObject task) {
@@ -152,16 +166,26 @@ class TaskPlanner {
                 || "WIN_HORSE_WINDOW".equals(task.getString("processType"));
     }
 
-    private boolean shouldSkipCurrentNonPreferredRouteBucket(GameSnapshot snapshot, PlayerState self,
-                                                             L5StrategyConfig config, JSONObject task) {
-        if (!shouldPreferRouteBucket(self, config) || isPreferredRouteBucket(task, config)) {
+    private boolean looksLikeHorseTaskAfterLostSpeedContest(GameSnapshot snapshot, JSONObject task, PlayerState self,
+                                                            WindowObjectiveMemory windowMemory) {
+        if (snapshot == null
+                || task == null
+                || self == null
+                || windowMemory == null
+                || self.hasResource("FAST_HORSE")
+                || self.hasResource("SHORT_HORSE")
+                || !"CLAIM_TASK".equals(task.getString("processType"))
+                || !Objects.equals(self.getCurrentNodeId(), task.getString("nodeId"))
+                || !windowMemory.shouldAvoidSpeedResourceAtNode(self.getCurrentNodeId())) {
             return false;
         }
-        for (JSONObject candidate : snapshot.getTasks()) {
-            if (taskIsOpenForObjective(candidate, self) && isPreferredRouteBucket(candidate, config)) {
-                return true;
-            }
-        }
+        JSONObject node = snapshot.node(self.getCurrentNodeId());
+        JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
+        return stock == null || (stock.getIntValue("FAST_HORSE") <= 0 && stock.getIntValue("SHORT_HORSE") <= 0);
+    }
+
+    private boolean shouldSkipCurrentNonPreferredRouteBucket(GameSnapshot snapshot, PlayerState self,
+                                                             L5StrategyConfig config, JSONObject task) {
         return false;
     }
 
@@ -179,34 +203,6 @@ class TaskPlanner {
         return !isSafeLateCurrentTask(snapshot, self, config, task);
     }
 
-    private boolean shouldSkipLowOddsCurrentTaskRace(GameSnapshot snapshot, PlayerState self,
-                                                     L5StrategyConfig config, JSONObject task) {
-        if (task == null
-                || self.getFreshness() >= 80.0D
-                || self.getTaskScore() < Math.max(120, config.minTaskScoreBeforeDeliveryClosure)
-                || self.getTaskScore() >= taskScoreTarget(config)
-                || !opponentCommittedToCurrentTaskNode(snapshot, self, task)) {
-            return false;
-        }
-        return hasReachableDeliveryPath(snapshot, self, config);
-    }
-
-    private boolean opponentCommittedToCurrentTaskNode(GameSnapshot snapshot, PlayerState self, JSONObject task) {
-        PlayerState opponent = snapshot.getOpponent();
-        String nodeId = task.getString("nodeId");
-        if (opponent == null || nodeId == null || !nodeId.equals(self.getCurrentNodeId())) {
-            return false;
-        }
-        return nodeId.equals(opponent.getCurrentNodeId()) || nodeId.equals(opponent.getNextNodeId());
-    }
-
-    private boolean hasReachableDeliveryPath(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
-        String target = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
-        return target != null
-                && !target.equals(self.getCurrentNodeId())
-                && snapshot.hopDistance(self.getCurrentNodeId(), target) != Integer.MAX_VALUE;
-    }
-
     private boolean isSafeLateCurrentTask(GameSnapshot snapshot, PlayerState self,
                                           L5StrategyConfig config, JSONObject task) {
         return snapshot.getRound() < config.rushMinRound + 80
@@ -216,7 +212,7 @@ class TaskPlanner {
     }
 
     private int taskScoreTarget(L5StrategyConfig config) {
-        return Math.max(config.minTaskScoreBeforeDeliveryClosure, config.targetTaskScoreBeforeDelivery);
+        return Math.max(0, config.targetTaskScoreBeforeDelivery);
     }
 
     private boolean isPreferredRouteBucket(JSONObject task, L5StrategyConfig config) {
@@ -232,3 +228,4 @@ class TaskPlanner {
         return false;
     }
 }
+

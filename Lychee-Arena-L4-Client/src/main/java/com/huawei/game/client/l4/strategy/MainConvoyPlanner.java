@@ -152,6 +152,8 @@ class MainConvoyPlanner {
 
         String target = routePlanner.chooseTarget(snapshot, self, config, windowMemory);
         String nextHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), target, config);
+        String deliveryTarget = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
+        nextHop = avoidCompletedProcessDetour(snapshot, self, config, target, nextHop, deliveryTarget);
         ActionCommand requiredProcess = requiredProcessBeforeMove(snapshot, self, config, nextHop);
         if (requiredProcess != null) {
             return requiredProcess;
@@ -200,10 +202,7 @@ class MainConvoyPlanner {
     private ActionCommand continueMovingAction(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
         String nextNodeId = self.getNextNodeId();
         if (snapshot.hasActiveEnemyGuard(nextNodeId)) {
-            ActionCommand guard = guardPlanner.plan(snapshot, self, config, nextNodeId);
-            if (guard != null) {
-                return guard;
-            }
+            return ActionCommand.forcedPass(nextNodeId);
         }
         if (snapshot.isObstacle(nextNodeId)) {
             return ActionCommand.clear(nextNodeId);
@@ -264,6 +263,9 @@ class MainConvoyPlanner {
                                                                L4StrategyConfig config,
                                                                WindowObjectiveMemory windowMemory) {
         if (!mustPrioritizeDelivery(snapshot, self, config)) {
+            return null;
+        }
+        if (self.getTaskScore() >= taskScoreTarget(config)) {
             return null;
         }
         JSONObject task = bestOpenCurrentTask(snapshot, self, config, windowMemory);
@@ -714,6 +716,8 @@ class MainConvoyPlanner {
         }
         String target = routePlanner.chooseScoreTaskTarget(snapshot, self, config, windowMemory);
         String nextHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), target, config);
+        String deliveryTarget = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
+        nextHop = avoidCompletedProcessDetour(snapshot, self, config, target, nextHop, deliveryTarget);
         if (nextHop == null) {
             return null;
         }
@@ -724,6 +728,32 @@ class MainConvoyPlanner {
             return ActionCommand.clear(nextHop);
         }
         return ActionCommand.move(nextHop);
+    }
+
+    private String avoidCompletedProcessDetour(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                                               String target, String nextHop, String deliveryTarget) {
+        if (snapshot == null
+                || self == null
+                || self.getTaskScore() <= 0
+                || !hasText(target)
+                || !hasText(nextHop)
+                || !hasText(deliveryTarget)
+                || target.equals(deliveryTarget)
+                || target.equals(config.terminalNodeId)) {
+            return nextHop;
+        }
+        JSONObject nextNode = snapshot.node(nextHop);
+        String processType = nextNode == null ? null : nextNode.getString("processType");
+        if (!hasText(processType)
+                || "VERIFY".equals(processType)
+                || !processPlanner.hasSubmittedOrCompletedProcess(nextHop, processType)) {
+            return nextHop;
+        }
+        String forwardHop = routePlanner.nextHop(snapshot, self.getCurrentNodeId(), deliveryTarget, config);
+        if (!hasText(forwardHop) || forwardHop.equals(nextHop)) {
+            return nextHop;
+        }
+        return forwardHop;
     }
 
     private ActionCommand routeToUncontestedPreferredTask(GameSnapshot snapshot, PlayerState self,

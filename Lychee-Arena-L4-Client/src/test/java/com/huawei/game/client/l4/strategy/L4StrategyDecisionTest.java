@@ -416,7 +416,7 @@ class L4StrategyDecisionTest {
     }
 
     @Test
-    void prefersUncontestedPreferredRouteTaskWhenOpponentCommittedToWaterOpening() {
+    void contestsEfficientWaterOpeningWhenOpponentCommittedThere() {
         GameSnapshot snapshot = new GameSnapshot(1002);
         JSONObject start = new JSONObject(true);
         start.put("nodes", array(
@@ -460,7 +460,7 @@ class L4StrategyDecisionTest {
         ActionCommand action = new L4Strategy(L4StrategyConfig.defaults()).decide(snapshot);
 
         assertThat(action.getAction()).isEqualTo("MOVE");
-        assertThat(action.getTargetNodeId()).isEqualTo("S03");
+        assertThat(action.getTargetNodeId()).isEqualTo("S04");
     }
 
     @Test
@@ -743,7 +743,7 @@ class L4StrategyDecisionTest {
         inquire.put("round", 250);
         inquire.put("phase", "NORMAL");
         inquire.put("players", array(
-                player(1002, "red", "IDLE", "S09", 60),
+                player(1002, "red", "IDLE", "S09", 90),
                 player(2002, "blue", "IDLE", "S09", 90)));
         JSONObject s09 = node("S09", "STATION", null);
         JSONObject stock = new JSONObject(true);

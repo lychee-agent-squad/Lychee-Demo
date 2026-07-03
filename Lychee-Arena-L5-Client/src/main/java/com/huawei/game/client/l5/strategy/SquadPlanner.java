@@ -216,3 +216,4 @@ class SquadPlanner {
         return hash;
     }
 }
+

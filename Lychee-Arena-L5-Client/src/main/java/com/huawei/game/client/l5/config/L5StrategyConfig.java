@@ -13,13 +13,13 @@ public class L5StrategyConfig {
     public int deliveryClosureRound = 80;
     public int hardDeliveryClosureRound = 500;
     public int minTaskScoreBeforeDeliveryClosure = 90;
-    public int targetTaskScoreBeforeDelivery = 180;
+    public int targetTaskScoreBeforeDelivery = 135;
     public int latestTaskRound = 430;
     public int strongTaskScoreClosureThreshold = 90;
     public int strongTaskScoreClosureRound = 430;
-    public int preferredRouteTaskScoreThreshold = 60;
-    public int preferredRouteBucketBonus = 0;
-    public List<String> preferredTaskRouteBuckets = new ArrayList<>();
+    public int preferredRouteTaskScoreThreshold = 150;
+    public int preferredRouteBucketBonus = 2400;
+    public List<String> preferredTaskRouteBuckets = new ArrayList<>(Arrays.asList("WATER"));
     public double iceBoxFreshnessThreshold = 96.0D;
     public double rushProtectFreshnessThreshold = 70.0D;
     public double rushSpeedFreshnessFloor = 62.0D;
@@ -79,7 +79,7 @@ public class L5StrategyConfig {
         costs.put("ROAD", 138);
         costs.put("BRANCH", 155);
         costs.put("WATER", 125);
-        costs.put("MOUNTAIN", 178);
+        costs.put("MOUNTAIN", 210);
         return costs;
     }
 

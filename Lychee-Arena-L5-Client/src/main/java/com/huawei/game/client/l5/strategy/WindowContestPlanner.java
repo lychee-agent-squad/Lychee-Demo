@@ -209,3 +209,4 @@ class WindowContestPlanner {
         return value == null ? "" : value.trim().toUpperCase();
     }
 }
+

@@ -35,6 +35,9 @@ class GuardPlanner {
         if (defense <= 0) {
             return null;
         }
+        if (shouldForcePassForUrgentTaskBehindGuard(snapshot, self, config, nextHop)) {
+            return ActionCommand.forcedPass(nextHop);
+        }
         int bad = Math.min(2, self.getBadFruit());
         int good = 0;
         int attack = bad * 4;
@@ -54,16 +57,43 @@ class GuardPlanner {
         return ActionCommand.forcedPass(nextHop);
     }
 
+    private boolean shouldForcePassForUrgentTaskBehindGuard(GameSnapshot snapshot, PlayerState self,
+                                                            L5StrategyConfig config, String nextHop) {
+        if (snapshot.getRound() >= config.latestTaskRound
+                || self.getTaskScore() >= Math.max(0, config.minTaskScoreBeforeDeliveryClosure)) {
+            return false;
+        }
+        for (JSONObject task : snapshot.getTasks()) {
+            if (task == null
+                    || !nextHop.equals(task.getString("nodeId"))
+                    || task.getBooleanValue("completed")
+                    || task.getBooleanValue("failed")
+                    || (task.containsKey("active") && !task.getBooleanValue("active"))
+                    || task.getIntValue("score") < 15
+                    || (task.getIntValue("ownerPlayerId") != 0
+                    && task.getIntValue("ownerPlayerId") != self.getPlayerId())) {
+                continue;
+            }
+            int expireRound = task.getIntValue("expireRound");
+            if (expireRound <= 0) {
+                continue;
+            }
+            int remaining = expireRound - snapshot.getRound();
+            int processRound = Math.max(1, Math.max(task.getIntValue("processRound"),
+                    Math.max(task.getIntValue("processRounds"), task.getIntValue("durationRounds"))));
+            if (remaining <= processRound + 55) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean shouldSetGuard(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
         String nodeId = self.getCurrentNodeId();
         if (nodeId == null || !config.strategicGuardNodes.contains(nodeId)) {
             return false;
         }
         if (snapshot.getRound() >= config.rushMinRound || self.getGoodFruit() < 2) {
-            return false;
-        }
-        if (snapshot.getRound() >= config.deliveryClosureRound
-                && self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure) {
             return false;
         }
         JSONObject guard = snapshot.guardAt(nodeId);
@@ -79,3 +109,4 @@ class GuardPlanner {
         return opponentDistance > selfDistance;
     }
 }
+

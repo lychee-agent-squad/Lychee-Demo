@@ -93,6 +93,11 @@ class ResourcePlanner {
         if (hasWindowCostResource(self) && hasReachableWindowTask(snapshot, self, config)) {
             return null;
         }
+        if (self.getTaskScore() >= deliveryClosureScore(config)
+                && hasReachableDeliveryPath(snapshot, self, config)
+                && hasNearbyOpponentAtCurrentResource(snapshot, self)) {
+            return null;
+        }
         if (shouldSkipSpeedResourceForMainlineTaskRace(snapshot, self, config)) {
             return null;
         }
@@ -115,6 +120,9 @@ class ResourcePlanner {
                 || snapshot.getRound() >= config.hardDeliveryClosureRound) {
             return null;
         }
+        if (shouldSkipEarlyFreshnessContestForTaskTempo(snapshot, self, config)) {
+            return null;
+        }
         JSONObject node = snapshot.node(self.getCurrentNodeId());
         JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
         if (stock == null
@@ -128,7 +136,6 @@ class ResourcePlanner {
     private boolean shouldHoldHorseForReachableTaskStart(GameSnapshot snapshot, PlayerState self,
                                                          L5StrategyConfig config) {
         if (self.getTaskScore() >= taskScoreTarget(config)
-                || self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure
                 || (!self.hasResource("FAST_HORSE") && !self.hasResource("SHORT_HORSE"))) {
             return false;
         }
@@ -136,9 +143,12 @@ class ResourcePlanner {
             if (!isReachableOpenHorseTask(snapshot, self, task)) {
                 continue;
             }
-            int distance = snapshot.hopDistance(self.getCurrentNodeId(), task.getString("nodeId"));
+            int distance = shortestRouteDistance(snapshot, self.getCurrentNodeId(), task.getString("nodeId"));
+            if (distance == Integer.MAX_VALUE || distance > Math.max(45, config.maxObjectiveDetourCost / 8)) {
+                continue;
+            }
             int expireRound = task.getIntValue("expireRound");
-            int estimatedActionRound = snapshot.getRound() + Math.max(0, distance) + 1 + taskActionRounds(task);
+            int estimatedActionRound = snapshot.getRound() + Math.max(0, distance) + taskActionRounds(task);
             if (expireRound <= 0 || estimatedActionRound + Math.max(0, config.taskExpireSafetyRounds) < expireRound) {
                 return true;
             }
@@ -196,7 +206,7 @@ class ResourcePlanner {
                                                             L5StrategyConfig config,
                                                             WindowObjectiveMemory windowMemory) {
         if (hasWindowCostResource(self)
-                || self.getTaskScore() >= taskScoreTarget(config)
+                || self.getTaskScore() >= deliveryClosureScore(config)
                 || snapshot.getRound() >= config.hardDeliveryClosureRound) {
             return null;
         }
@@ -313,6 +323,22 @@ class ResourcePlanner {
 
     private boolean hasWindowCostResource(PlayerState self) {
         return self.hasResource("PASS_TOKEN") || self.hasResource("OFFICIAL_PERMIT");
+    }
+
+    private boolean shouldSkipEarlyFreshnessContestForTaskTempo(GameSnapshot snapshot, PlayerState self,
+                                                                L5StrategyConfig config) {
+        if (self.getTaskScore() >= 30 || snapshot.getRound() >= 180) {
+            return false;
+        }
+        PlayerState opponent = snapshot.getOpponent();
+        if (opponent == null
+                || opponent.isDelivered()
+                || opponent.isRetired()
+                || (!self.getCurrentNodeId().equals(opponent.getCurrentNodeId())
+                && !self.getCurrentNodeId().equals(opponent.getNextNodeId()))) {
+            return false;
+        }
+        return hasReachableOpenTaskWithScore(snapshot, self, 20, 2);
     }
 
     private boolean hasReachableWindowTask(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
@@ -483,6 +509,9 @@ class ResourcePlanner {
             if (shouldSkipLowValueResourceForTaskScore(snapshot, self, config, resourceType)) {
                 continue;
             }
+            if (shouldSkipResourceForDeliveryClosure(snapshot, self, config, resourceType)) {
+                continue;
+            }
             if (isSpeedResource(resourceType) && shouldSkipSpeedResourceForMainlineTaskRace(snapshot, self, config)) {
                 continue;
             }
@@ -523,6 +552,16 @@ class ResourcePlanner {
         return target != null
                 && !target.equals(self.getCurrentNodeId())
                 && snapshot.hopDistance(self.getCurrentNodeId(), target) != Integer.MAX_VALUE;
+    }
+
+    private boolean hasNearbyOpponentAtCurrentResource(GameSnapshot snapshot, PlayerState self) {
+        PlayerState opponent = snapshot.getOpponent();
+        if (opponent == null || opponent.isDelivered() || opponent.isRetired()) {
+            return false;
+        }
+        String current = self.getCurrentNodeId();
+        return current != null
+                && (current.equals(opponent.getCurrentNodeId()) || current.equals(opponent.getNextNodeId()));
     }
 
     private boolean hasUrgentReachableTask(GameSnapshot snapshot, PlayerState self) {
@@ -611,7 +650,19 @@ class ResourcePlanner {
     }
 
     private int taskScoreTarget(L5StrategyConfig config) {
-        return Math.max(config.minTaskScoreBeforeDeliveryClosure, config.targetTaskScoreBeforeDelivery);
+        return Math.max(0, config.targetTaskScoreBeforeDelivery);
+    }
+
+    private int deliveryClosureScore(L5StrategyConfig config) {
+        return Math.max(0, config.minTaskScoreBeforeDeliveryClosure);
+    }
+
+    private boolean shouldSkipResourceForDeliveryClosure(GameSnapshot snapshot, PlayerState self,
+                                                         L5StrategyConfig config, String resourceType) {
+        if (self.getTaskScore() < deliveryClosureScore(config) || !hasReachableDeliveryPath(snapshot, self, config)) {
+            return false;
+        }
+        return !"ICE_BOX".equals(resourceType) && !isSpeedResource(resourceType);
     }
 
     private boolean shouldPreserveHorseForWindowTask(GameSnapshot snapshot, PlayerState self, String resourceType) {
@@ -660,3 +711,4 @@ class ResourcePlanner {
         }
     }
 }
+

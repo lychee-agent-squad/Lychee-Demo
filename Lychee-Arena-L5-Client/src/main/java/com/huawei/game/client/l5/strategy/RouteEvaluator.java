@@ -89,7 +89,7 @@ class RouteEvaluator {
         int percent = weatherAdjustedRoutePercent(snapshot, edge.getRouteType(),
                 config.routeTypeCostPercent.getOrDefault(edge.getRouteType(), 100), config);
         int cost = Math.max(1, distance * Math.max(1, percent) / 100);
-        if (snapshot.isObstacle(nextNodeId)) {
+        if (!nextNodeId.equals(targetNodeId) && snapshot.isObstacle(nextNodeId)) {
             cost += Math.max(0, config.obstacleRoutePenalty);
         }
         if (!nextNodeId.equals(targetNodeId) && snapshot.hasActiveEnemyGuard(nextNodeId)) {
@@ -233,3 +233,4 @@ class RouteEvaluator {
         }
     }
 }
+

@@ -35,7 +35,7 @@ public class ClientOptions {
             host = value;
         } else if ("port".equals(key)) {
             port = Integer.parseInt(value);
-        } else if ("playerId".equals(key)) {
+        } else if ("playerId".equals(key) || "player-id".equals(key)) {
             playerId = Integer.parseInt(value);
         } else if ("name".equals(key) || "playerName".equals(key)) {
             playerName = value;

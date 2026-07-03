@@ -2,6 +2,7 @@ package com.huawei.game.client.l4;
 
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import com.huawei.game.client.l4.config.L4StrategyConfig;
 import com.huawei.game.client.l4.model.ActionCommand;
 import com.huawei.game.client.l4.model.GameSnapshot;
 import com.huawei.game.client.l4.strategy.L4Strategy;
@@ -10,6 +11,41 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class L4StrategyTest {
+    @Test
+    void defaultRoutePreferenceFavorsFastWaterBucketInsteadOfRoadLock() {
+        L4StrategyConfig config = L4StrategyConfig.defaults();
+
+        assertThat(config.preferredRouteBucketBonus).isPositive();
+        assertThat(config.preferredTaskRouteBuckets).containsExactly("WATER");
+    }
+
+    @Test
+    void prefersEfficientRouteBucketWhenTaskDetourIsComparable() {
+        GameSnapshot snapshot = new GameSnapshot(2002);
+        JSONObject start = startWithEdges("S02", "S03", "S04", "S14", "S15");
+        start.put("edges", new JSONArray());
+        start.getJSONArray("edges").add(edge("S02", "S03", 10));
+        start.getJSONArray("edges").add(edge("S03", "S14", 100));
+        JSONObject toWater = edge("S02", "S04", 10);
+        toWater.put("routeType", "WATER");
+        start.getJSONArray("edges").add(toWater);
+        JSONObject waterToGate = edge("S04", "S14", 100);
+        waterToGate.put("routeType", "WATER");
+        start.getJSONArray("edges").add(waterToGate);
+        start.getJSONArray("edges").add(edge("S14", "S15", 10));
+        snapshot.updateStart(start);
+
+        JSONObject inquire = inquireAt("S02", self -> self.put("taskScore", 0), new JSONArray());
+        inquire.getJSONArray("tasks").add(task("T_ROAD_FIRST", "S03", 30, "ROAD"));
+        inquire.getJSONArray("tasks").add(task("T_WATER_FAST", "S04", 30, "WATER"));
+        snapshot.updateInquire(inquire);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S04");
+    }
+
     @Test
     void emitsWindowCardTogetherWithMainActionWhenContestIsActive() {
         GameSnapshot snapshot = new GameSnapshot(2002);
@@ -63,6 +99,25 @@ class L4StrategyTest {
 
         assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
         assertThat(action.getTaskId()).isEqualTo("T_HIGH_SCORE");
+    }
+
+    @Test
+    void startsDeliveryAfterRawTaskScoreReachesFullTaskScoreCap() {
+        GameSnapshot snapshot = new GameSnapshot(2002);
+        snapshot.updateStart(startWithEdges("S07", "S14", "S15"));
+        JSONObject inquire = inquireAt("S07", self -> self.put("taskScore", 135), new JSONArray());
+        inquire.put("round", 431);
+        JSONObject extraTask = task("T_EXTRA_AFTER_CAP", "S07", 30, "ROAD");
+        extraTask.put("processType", "STATION_PROCESS");
+        extraTask.put("processRound", 4);
+        extraTask.put("expireRound", 520);
+        inquire.getJSONArray("tasks").add(extraTask);
+        snapshot.updateInquire(inquire);
+
+        ActionCommand action = new L4Strategy().decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S14");
     }
 
     @Test
@@ -530,7 +585,7 @@ class L4StrategyTest {
     }
 
     @Test
-    void contestsPreferredTaskWhenOpponentIsOnlyMovingTowardRacePoint() {
+    void contestsResourceRichRacePointWhenOpponentIsMovingTowardIt() {
         GameSnapshot snapshot = new GameSnapshot(2002);
         JSONObject start = startWithEdges("S02", "S03", "S14", "S15");
         JSONObject s04 = new JSONObject(true);
@@ -578,7 +633,7 @@ class L4StrategyTest {
         ActionCommand action = new L4Strategy().decide(snapshot);
 
         assertThat(action.getAction()).isEqualTo("MOVE");
-        assertThat(action.getTargetNodeId()).isEqualTo("S03");
+        assertThat(action.getTargetNodeId()).isEqualTo("S04");
     }
 
     @Test
@@ -629,7 +684,7 @@ class L4StrategyTest {
         ActionCommand action = new L4Strategy().decide(snapshot);
 
         assertThat(action.getAction()).isEqualTo("MOVE");
-        assertThat(action.getTargetNodeId()).isEqualTo("S03");
+        assertThat(action.getTargetNodeId()).isEqualTo("S04");
     }
 
     @Test

@@ -178,6 +178,9 @@ class ObjectivePlanner {
                 || nodeId == null
                 || opponent.isDelivered()
                 || opponent.isRetired()
+                || config.preferredTaskRouteBuckets == null
+                || config.preferredTaskRouteBuckets.isEmpty()
+                || config.preferredRouteBucketBonus <= 0
                 || task.getIntValue("ownerPlayerId") != 0
                 || isPreferredRouteBucket(task, config)
                 || snapshot.getRound() >= 220
@@ -225,6 +228,9 @@ class ObjectivePlanner {
             return 0;
         }
         if (opponentCost <= 0) {
+            if (shouldContestEfficientEarlyRoute(snapshot, self, task, selfCost, routeBias, config)) {
+                return Math.max(0, taskValue / 5 - routeBias / 4);
+            }
             return taskValue + contestValue + 300;
         }
         if (raceGap > 0) {
@@ -431,9 +437,36 @@ class ObjectivePlanner {
         if (currentToFallback >= UNREACHABLE || objectiveToFallback >= UNREACHABLE) {
             return false;
         }
+        if (firstHopMovesAwayFromDelivery(snapshot, currentNodeId, objectiveNodeId, fallback,
+                currentToFallback, config)) {
+            return shouldLockForwardProgress(snapshot, self, config);
+        }
         boolean objectiveIsBehindByMapCost = objectiveToFallback > currentToFallback
                 + Math.max(10, config.maxObjectiveDetourCost / 5);
         return objectiveIsBehindByMapCost && shouldLockForwardProgress(snapshot, self, config);
+    }
+
+    private boolean firstHopMovesAwayFromDelivery(GameSnapshot snapshot, String currentNodeId, String objectiveNodeId,
+                                                  String fallback, int currentToFallback,
+                                                  L4StrategyConfig config) {
+        List<String> objectivePath = routeEvaluator.weightedPath(snapshot, currentNodeId, objectiveNodeId,
+                true, true, config);
+        if (objectivePath.isEmpty()) {
+            objectivePath = routeEvaluator.weightedPath(snapshot, currentNodeId, objectiveNodeId, true, false, config);
+        }
+        if (objectivePath.size() <= 1) {
+            return false;
+        }
+        String firstHop = objectivePath.get(1);
+        int firstHopToFallback = routeEvaluator.weightedCost(snapshot, firstHop, fallback, true, true, config);
+        if (firstHopToFallback >= UNREACHABLE) {
+            firstHopToFallback = routeEvaluator.weightedCost(snapshot, firstHop, fallback, false, false, config);
+        }
+        if (firstHopToFallback >= UNREACHABLE) {
+            return false;
+        }
+        int tolerance = Math.max(8, config.maxObjectiveDetourCost / 20);
+        return firstHopToFallback > currentToFallback + tolerance;
     }
 
     private boolean shouldLockForwardProgress(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
@@ -615,6 +648,17 @@ class ObjectivePlanner {
         return 0;
     }
 
+    private boolean shouldContestEfficientEarlyRoute(GameSnapshot snapshot, PlayerState self, JSONObject task,
+                                                     int selfCost, int routeBias, L4StrategyConfig config) {
+        return task != null
+                && self != null
+                && routeBias > 0
+                && self.getTaskScore() < Math.max(60, config.preferredRouteTaskScoreThreshold)
+                && snapshot.getRound() < 180
+                && selfCost < UNREACHABLE
+                && selfCost <= Math.max(120, config.maxObjectiveDetourCost / 4);
+    }
+
     private boolean routeUsesType(GameSnapshot snapshot, String fromNodeId, String targetNodeId,
                                   L4StrategyConfig config, String routeType) {
         if (snapshot == null) {
@@ -762,9 +806,27 @@ class ObjectivePlanner {
     }
 
     private int routeBucketBias(JSONObject task, PlayerState self, L4StrategyConfig config) {
-        return shouldPreferRouteBucket(self, config) && isPreferredRouteBucket(task, config)
+        int preferredBias = shouldPreferRouteBucket(self, config) && isPreferredRouteBucket(task, config)
                 ? Math.max(0, config.preferredRouteBucketBonus)
                 : 0;
+        return preferredBias + routeBucketEfficiencyBias(task, config);
+    }
+
+    private int routeBucketEfficiencyBias(JSONObject task, L4StrategyConfig config) {
+        String routeBucket = task == null ? null : task.getString("routeBucket");
+        if (routeBucket == null || routeBucket.trim().isEmpty() || config.routeTypeCostPercent == null) {
+            return 0;
+        }
+        Integer roadCost = config.routeTypeCostPercent.get("ROAD");
+        Integer bucketCost = config.routeTypeCostPercent.get(routeBucket.trim().toUpperCase());
+        if (roadCost == null || bucketCost == null) {
+            return 0;
+        }
+        int advantage = roadCost - bucketCost;
+        if (advantage <= 0) {
+            return 0;
+        }
+        return advantage * Math.max(16, config.taskScoreWeight * 4);
     }
 
     private boolean shouldPreferRouteBucket(PlayerState self, L4StrategyConfig config) {

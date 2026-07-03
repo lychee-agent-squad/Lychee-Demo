@@ -183,15 +183,132 @@ class L5StrategyDecisionTest {
     }
 
     @Test
-    void keepsClaimingSafeCurrentTaskUntilFullTaskScoreCap() {
+    void startsDeliveryAfterRawTaskScoreReachesFullTaskScoreCap() {
         GameSnapshot snapshot = new GameSnapshot(1002);
         snapshot.updateStart(startForLateSafeTaskClosure());
-        snapshot.updateInquire(inquireAtCurrentTaskBelowFullScoreCap());
+        snapshot.updateInquire(inquireAtCurrentTaskAtFullScoreCap());
 
         ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
 
-        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
-        assertThat(action.getTaskId()).isEqualTo("T_FINAL_STEP");
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S14");
+    }
+
+    @Test
+    void keepsForwardTempoAfterWaterOpeningInsteadOfBacktrackingForEarlyTask() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForWaterOpeningTempo());
+        snapshot.updateInquire(inquireAtWaterOpeningWithBacktrackAndForwardTasks());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S05");
+    }
+
+    @Test
+    void racesPreferredWaterTaskBeforeOptionalTransferProcess() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForOpeningTransferRace());
+        snapshot.updateInquire(inquireAtContestedTransferBeforeWaterTask(false));
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S04");
+    }
+
+    @Test
+    void processesTransferAfterServerRequiresItBeforeWaterTask() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForOpeningTransferRace());
+        snapshot.updateInquire(inquireAtContestedTransferBeforeWaterTask(true));
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("PROCESS");
+        assertThat(action.getTargetNodeId()).isEqualTo("S02");
+    }
+
+    @Test
+    void continuesMovingInsteadOfClaimingResourceAtCurrentNode() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForMovingResourceGuard());
+        snapshot.updateInquire(inquireWhileMovingAcrossResourceNode(true));
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S10");
+    }
+
+    @Test
+    void continuesMoveWhenAlreadyCommittedToGuardedNextNode() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForMovingResourceGuard());
+        snapshot.updateInquire(inquireWhileCommittedToGuardedNextNode());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S10");
+    }
+
+    @Test
+    void handlesEnemyGuardOnPlannedNextHopBeforeMoving() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForMovingResourceGuard());
+        snapshot.updateInquire(inquireIdleBeforeGuardedNextHop());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isIn("FORCED_PASS", "BREAK_GUARD");
+        assertThat(action.getTargetNodeId()).isEqualTo("S10");
+    }
+
+    @Test
+    void handlesEnemyGuardDuringUrgentDeliveryClosure() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForMovingResourceGuard());
+        snapshot.updateInquire(inquireLateIdleBeforeGuardedNextHop());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isIn("FORCED_PASS", "BREAK_GUARD");
+        assertThat(action.getTargetNodeId()).isEqualTo("S10");
+    }
+
+    @Test
+    void continuesReachableTaskChainBeforeLateDeliveryWhenScoreIsStillLow() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForLateTaskChainChoice());
+        snapshot.updateInquire(inquireLateBeforeReachableTaskWithLowScore());
+
+        L5StrategyConfig config = L5StrategyConfig.defaults();
+        DynamicMapAdapter.apply(snapshot, config);
+        RouteEvaluator evaluator = new RouteEvaluator();
+        String scoreTarget = new RoutePlanner(new TaskPlanner()).chooseScoreTaskTarget(
+                snapshot, snapshot.getSelf(), config, new WindowObjectiveMemory());
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(config.gateNodeId).isEqualTo("S14");
+        assertThat(config.terminalNodeId).isEqualTo("S15");
+        assertThat(evaluator.weightedCost(snapshot, "S05", "S09", true, true, config)).isLessThan(100);
+        assertThat(evaluator.weightedCost(snapshot, "S09", "S14", true, true, config)).isLessThan(100);
+        assertThat(scoreTarget).isEqualTo("S09");
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S09");
+    }
+
+    @Test
+    void waitsWhenMovingStateHasNoNextNodeInsteadOfClaimingResource() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForMovingResourceGuard());
+        snapshot.updateInquire(inquireWhileMovingAcrossResourceNode(false));
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("WAIT");
     }
 
     private JSONObject startWithWeatherAndRoadChoices() {
@@ -367,7 +484,7 @@ class L5StrategyDecisionTest {
         task.put("processType", "STATION_PROCESS");
         task.put("processRound", 4);
 
-        JSONObject self = player(1002, "green", "IDLE", "S07", 90);
+        JSONObject self = player(1002, "green", "IDLE", "S07", 150);
         JSONObject resources = new JSONObject(true);
         resources.put("ICE_BOX", 1);
         self.put("resources", resources);
@@ -397,7 +514,7 @@ class L5StrategyDecisionTest {
     }
 
     private JSONObject inquireWithHeldIceBoxOnDeliveryRoute() {
-        JSONObject self = player(1002, "green", "IDLE", "S07", 90);
+        JSONObject self = player(1002, "green", "IDLE", "S07", 150);
         JSONObject resources = new JSONObject(true);
         resources.put("ICE_BOX", 1);
         self.put("resources", resources);
@@ -409,7 +526,7 @@ class L5StrategyDecisionTest {
         inquire.put("durationRound", 600);
         inquire.put("players", array(
                 self,
-                player(2002, "blue", "IDLE", "S03", 90)));
+                player(2002, "blue", "IDLE", "S03", 150)));
         inquire.put("nodes", array(
                 node("S07", "STATION", null),
                 node("S09", "STATION", null),
@@ -675,7 +792,7 @@ class L5StrategyDecisionTest {
     }
 
     private JSONObject inquireWithHeldHorseAfterTaskMilestone() {
-        JSONObject self = player(1002, "green", "IDLE", "S09", 90);
+        JSONObject self = player(1002, "green", "IDLE", "S09", 150);
         JSONObject resources = new JSONObject(true);
         resources.put("FAST_HORSE", 1);
         self.put("resources", resources);
@@ -691,7 +808,7 @@ class L5StrategyDecisionTest {
         inquire.put("durationRound", 600);
         inquire.put("players", array(
                 self,
-                player(2002, "blue", "IDLE", "S07", 90)));
+                player(2002, "blue", "IDLE", "S07", 150)));
         inquire.put("nodes", array(
                 node("S04", "DOCK", "BOARD"),
                 node("S09", "STATION", null),
@@ -701,7 +818,7 @@ class L5StrategyDecisionTest {
         return inquire;
     }
 
-    private JSONObject inquireAtCurrentTaskBelowFullScoreCap() {
+    private JSONObject inquireAtCurrentTaskAtFullScoreCap() {
         JSONObject task = task("T_FINAL_STEP", "S07", "ROAD");
         task.put("score", 15);
         task.put("processType", "STATION_PROCESS");
@@ -709,18 +826,262 @@ class L5StrategyDecisionTest {
         task.put("expireRound", 520);
 
         JSONObject inquire = new JSONObject(true);
-        inquire.put("round", 352);
+        inquire.put("round", 431);
         inquire.put("phase", "NORMAL");
         inquire.put("durationRound", 600);
         inquire.put("players", array(
-                player(1002, "green", "IDLE", "S07", 170),
-                player(2002, "blue", "IDLE", "S03", 170)));
+                player(1002, "green", "IDLE", "S07", 150),
+                player(2002, "blue", "IDLE", "S03", 150)));
         inquire.put("nodes", array(
                 node("S07", "STATION", null),
                 node("S14", "GATE", "VERIFY"),
                 node("S15", "FINISH", null)));
         inquire.put("tasks", array(task));
         return inquire;
+    }
+
+    private JSONObject startForWaterOpeningTempo() {
+        JSONObject start = new JSONObject(true);
+        start.put("durationRound", 600);
+        start.put("nodes", array(
+                node("S02", "CHECKPOINT", "TRANSFER"),
+                node("S03", "PASS", null),
+                node("S04", "DOCK", "BOARD"),
+                node("S05", "WATER_STATION", "WATER_TRANSFER"),
+                node("S07", "STATION", null),
+                node("S09", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S02", "S03", "ROAD", 25),
+                edge("S03", "S07", "ROAD", 54),
+                edge("S07", "S09", "ROAD", 46),
+                edge("S09", "S14", "ROAD", 58),
+                edge("S14", "S15", "ROAD", 10),
+                edge("S02", "S04", "ROAD", 20),
+                edge("S04", "S05", "WATER", 44),
+                edge("S05", "S09", "WATER", 48),
+                edge("S04", "S07", "BRANCH", 54)));
+        return start;
+    }
+
+    private JSONObject inquireAtWaterOpeningWithBacktrackAndForwardTasks() {
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 102);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                player(1002, "green", "IDLE", "S04", 30),
+                player(2002, "blue", "MOVING", "S04", 60)));
+        inquire.put("nodes", array(
+                node("S02", "CHECKPOINT", "TRANSFER"),
+                node("S03", "PASS", null),
+                node("S04", "DOCK", "BOARD"),
+                node("S05", "WATER_STATION", "WATER_TRANSFER"),
+                node("S07", "STATION", null),
+                node("S09", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        JSONObject backtrackTask = task("T_BACKTRACK_ROAD", "S03", "ROAD");
+        backtrackTask.put("expireRound", 221);
+        JSONObject forwardTask = task("T_FORWARD_WATER", "S05", "WATER");
+        forwardTask.put("expireRound", 320);
+        inquire.put("tasks", array(backtrackTask, forwardTask));
+        inquire.put("events", array(processComplete(1002, "BOARD", "S04")));
+        return inquire;
+    }
+
+    private JSONObject startForMovingResourceGuard() {
+        JSONObject start = new JSONObject(true);
+        start.put("durationRound", 600);
+        start.put("nodes", array(
+                node("S09", "STATION", null),
+                node("S10", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S09", "S10", "ROAD", 40),
+                edge("S10", "S14", "ROAD", 54),
+                edge("S14", "S15", "ROAD", 10)));
+        return start;
+    }
+
+    private JSONObject inquireWhileMovingAcrossResourceNode(boolean includeNextNode) {
+        JSONObject self = player(1002, "green", "MOVING", "S09", 45);
+        if (includeNextNode) {
+            self.put("nextNodeId", "S10");
+        }
+        JSONObject s09 = node("S09", "STATION", null);
+        JSONObject stock = new JSONObject(true);
+        stock.put("FAST_HORSE", 1);
+        s09.put("resourceStock", stock);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 252);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                self,
+                player(2002, "blue", "MOVING", "S09", 120)));
+        inquire.put("nodes", array(
+                s09,
+                node("S10", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", new JSONArray());
+        return inquire;
+    }
+
+    private JSONObject startForOpeningTransferRace() {
+        JSONObject start = new JSONObject(true);
+        start.put("durationRound", 600);
+        start.put("nodes", array(
+                node("S02", "CHECKPOINT", "TRANSFER"),
+                node("S04", "DOCK", "BOARD"),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S02", "S04", "WATER", 25),
+                edge("S04", "S14", "WATER", 120),
+                edge("S14", "S15", "ROAD", 10)));
+        return start;
+    }
+
+    private JSONObject inquireAtContestedTransferBeforeWaterTask(boolean processRequired) {
+        JSONObject opponent = player(2002, "blue", processRequired ? "IDLE" : "PROCESSING", "S02", 0);
+        if (!processRequired) {
+            JSONObject currentProcess = new JSONObject(true);
+            currentProcess.put("processType", "TRANSFER");
+            currentProcess.put("targetNodeId", "S02");
+            opponent.put("currentProcess", currentProcess);
+        }
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 50);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                player(1002, "green", "IDLE", "S02", 0),
+                opponent));
+        inquire.put("nodes", array(
+                node("S02", "CHECKPOINT", "TRANSFER"),
+                node("S04", "DOCK", "BOARD"),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", array(task("T_WATER_OPENING", "S04", "WATER")));
+        if (processRequired) {
+            JSONObject result = new JSONObject(true);
+            result.put("playerId", 1002);
+            result.put("round", 49);
+            result.put("errorCode", "PROCESS_REQUIRED");
+            inquire.put("actionResults", array(result));
+        }
+        return inquire;
+    }
+
+    private JSONObject inquireWhileCommittedToGuardedNextNode() {
+        JSONObject self = player(1002, "green", "WAITING", "S09", 90);
+        self.put("nextNodeId", "S10");
+        JSONObject s10 = node("S10", "STATION", null);
+        JSONObject guard = new JSONObject(true);
+        guard.put("ownerTeamId", "blue");
+        guard.put("defense", 3);
+        s10.put("guard", guard);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 430);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                self,
+                player(2002, "blue", "DELIVERED", "S15", 150)));
+        inquire.put("nodes", array(
+                node("S09", "STATION", null),
+                s10,
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", new JSONArray());
+        return inquire;
+    }
+
+    private JSONObject inquireIdleBeforeGuardedNextHop() {
+        JSONObject self = player(1002, "green", "IDLE", "S09", 90);
+        JSONObject s10 = node("S10", "STATION", null);
+        JSONObject guard = new JSONObject(true);
+        guard.put("ownerTeamId", "blue");
+        guard.put("defense", 6);
+        s10.put("guard", guard);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 291);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                self,
+                player(2002, "blue", "DELIVERED", "S15", 150)));
+        inquire.put("nodes", array(
+                node("S09", "STATION", null),
+                s10,
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", new JSONArray());
+        return inquire;
+    }
+
+    private JSONObject inquireLateIdleBeforeGuardedNextHop() {
+        JSONObject inquire = inquireIdleBeforeGuardedNextHop();
+        inquire.put("round", 430);
+        return inquire;
+    }
+
+    private JSONObject startForLateTaskChainChoice() {
+        JSONObject start = new JSONObject(true);
+        start.put("durationRound", 600);
+        start.put("nodes", array(
+                node("S05", "WATER_STATION", null),
+                node("S09", "STATION", null),
+                node("S10", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S05", "S10", "ROAD", 12),
+                edge("S10", "S14", "ROAD", 12),
+                edge("S05", "S09", "WATER", 18),
+                edge("S09", "S14", "WATER", 50),
+                edge("S14", "S15", "ROAD", 10)));
+        return start;
+    }
+
+    private JSONObject inquireLateBeforeReachableTaskWithLowScore() {
+        JSONObject task = task("T_LATE_REACHABLE", "S09", "WATER");
+        task.put("expireRound", 560);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 420);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                player(1002, "green", "IDLE", "S05", 75),
+                player(2002, "blue", "IDLE", "S11", 150)));
+        inquire.put("nodes", array(
+                node("S05", "WATER_STATION", null),
+                node("S09", "STATION", null),
+                node("S10", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", array(task));
+        return inquire;
+    }
+
+    private JSONObject processComplete(int playerId, String processType, String targetNodeId) {
+        JSONObject event = new JSONObject(true);
+        event.put("type", "PROCESS_COMPLETE");
+        JSONObject payload = new JSONObject(true);
+        payload.put("playerId", playerId);
+        payload.put("processType", processType);
+        payload.put("targetNodeId", targetNodeId);
+        event.put("payload", payload);
+        return event;
     }
 
     private JSONObject node(String nodeId, String nodeType, String processType) {
