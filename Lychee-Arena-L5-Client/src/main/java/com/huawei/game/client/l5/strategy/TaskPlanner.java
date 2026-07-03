@@ -44,6 +44,7 @@ class TaskPlanner {
                 .filter(item -> taskStartCostReady(item, self))
                 .filter(this::isDirectClaimTask)
                 .filter(item -> !OpponentProcessAwareness.opponentProcessingTask(snapshot, item))
+                .filter(item -> !shouldSkipLowOddsCurrentTaskRace(snapshot, self, config, item))
                 .filter(item -> !shouldSkipCurrentTaskByRound(snapshot, self, config, item))
                 .filter(item -> !shouldSkipCurrentNonPreferredRouteBucket(snapshot, self, config, item))
                 .filter(item -> windowMemory == null || !windowMemory.shouldAvoidTask(item.getString("taskId")))
@@ -176,6 +177,34 @@ class TaskPlanner {
             return false;
         }
         return !isSafeLateCurrentTask(snapshot, self, config, task);
+    }
+
+    private boolean shouldSkipLowOddsCurrentTaskRace(GameSnapshot snapshot, PlayerState self,
+                                                     L5StrategyConfig config, JSONObject task) {
+        if (task == null
+                || self.getFreshness() >= 80.0D
+                || self.getTaskScore() < Math.max(120, config.minTaskScoreBeforeDeliveryClosure)
+                || self.getTaskScore() >= taskScoreTarget(config)
+                || !opponentCommittedToCurrentTaskNode(snapshot, self, task)) {
+            return false;
+        }
+        return hasReachableDeliveryPath(snapshot, self, config);
+    }
+
+    private boolean opponentCommittedToCurrentTaskNode(GameSnapshot snapshot, PlayerState self, JSONObject task) {
+        PlayerState opponent = snapshot.getOpponent();
+        String nodeId = task.getString("nodeId");
+        if (opponent == null || nodeId == null || !nodeId.equals(self.getCurrentNodeId())) {
+            return false;
+        }
+        return nodeId.equals(opponent.getCurrentNodeId()) || nodeId.equals(opponent.getNextNodeId());
+    }
+
+    private boolean hasReachableDeliveryPath(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config) {
+        String target = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
+        return target != null
+                && !target.equals(self.getCurrentNodeId())
+                && snapshot.hopDistance(self.getCurrentNodeId(), target) != Integer.MAX_VALUE;
     }
 
     private boolean isSafeLateCurrentTask(GameSnapshot snapshot, PlayerState self,

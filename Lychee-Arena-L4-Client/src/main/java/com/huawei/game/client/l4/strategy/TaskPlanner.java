@@ -41,7 +41,7 @@ class TaskPlanner {
                         || self.getFreshness() >= item.getDoubleValue("requiredFreshness"))
                 .filter(item -> !timedOnly || item.getIntValue("expireRound") > snapshot.getRound())
                 .filter(item -> hasEnoughTime(snapshot, item, 0))
-                .filter(item -> taskStartCostReady(item, self))
+                .filter(item -> taskStartCostReady(snapshot, item, self, windowMemory))
                 .filter(this::isDirectClaimTask)
                 .filter(item -> !shouldSkipCurrentTaskByRound(snapshot, self, config, item))
                 .filter(item -> !shouldSkipCurrentNonPreferredRouteBucket(snapshot, self, config, item))
@@ -132,11 +132,30 @@ class TaskPlanner {
         return isDirectClaimTask(task);
     }
 
-    private boolean taskStartCostReady(JSONObject task, PlayerState self) {
-        if (!requiresHorseResource(task)) {
+    boolean taskStartCostReady(GameSnapshot snapshot, JSONObject task, PlayerState self,
+                               WindowObjectiveMemory windowMemory) {
+        if (!requiresHorseResource(task)
+                && !looksLikeHorseTaskAfterLostSpeedContest(snapshot, task, self, windowMemory)) {
             return true;
         }
         return self.hasResource("FAST_HORSE") || self.hasResource("SHORT_HORSE");
+    }
+
+    boolean taskStartCostCanBePrepared(GameSnapshot snapshot, JSONObject task, PlayerState self,
+                                       WindowObjectiveMemory windowMemory) {
+        if (taskStartCostReady(snapshot, task, self, windowMemory)) {
+            return true;
+        }
+        JSONObject node = snapshot == null || self == null ? null : snapshot.node(self.getCurrentNodeId());
+        JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
+        if (stock == null) {
+            return false;
+        }
+        boolean canClaimFastHorse = stock.getIntValue("FAST_HORSE") > 0
+                && (windowMemory == null || !windowMemory.shouldAvoidResource(self.getCurrentNodeId(), "FAST_HORSE"));
+        boolean canClaimShortHorse = stock.getIntValue("SHORT_HORSE") > 0
+                && (windowMemory == null || !windowMemory.shouldAvoidResource(self.getCurrentNodeId(), "SHORT_HORSE"));
+        return canClaimFastHorse || canClaimShortHorse;
     }
 
     private boolean requiresHorseResource(JSONObject task) {
@@ -145,6 +164,24 @@ class TaskPlanner {
         }
         return "T06".equals(task.getString("taskTemplateId"))
                 || "WIN_HORSE_WINDOW".equals(task.getString("processType"));
+    }
+
+    private boolean looksLikeHorseTaskAfterLostSpeedContest(GameSnapshot snapshot, JSONObject task, PlayerState self,
+                                                            WindowObjectiveMemory windowMemory) {
+        if (snapshot == null
+                || task == null
+                || self == null
+                || windowMemory == null
+                || self.hasResource("FAST_HORSE")
+                || self.hasResource("SHORT_HORSE")
+                || !"CLAIM_TASK".equals(task.getString("processType"))
+                || !Objects.equals(self.getCurrentNodeId(), task.getString("nodeId"))
+                || !windowMemory.shouldAvoidSpeedResourceAtNode(self.getCurrentNodeId())) {
+            return false;
+        }
+        JSONObject node = snapshot.node(self.getCurrentNodeId());
+        JSONObject stock = node == null ? null : node.getJSONObject("resourceStock");
+        return stock == null || (stock.getIntValue("FAST_HORSE") <= 0 && stock.getIntValue("SHORT_HORSE") <= 0);
     }
 
     private boolean shouldSkipCurrentNonPreferredRouteBucket(GameSnapshot snapshot, PlayerState self,

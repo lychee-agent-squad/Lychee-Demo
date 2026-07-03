@@ -128,6 +128,7 @@ class ResourcePlanner {
     private boolean shouldHoldHorseForReachableTaskStart(GameSnapshot snapshot, PlayerState self,
                                                          L5StrategyConfig config) {
         if (self.getTaskScore() >= taskScoreTarget(config)
+                || self.getTaskScore() >= config.minTaskScoreBeforeDeliveryClosure
                 || (!self.hasResource("FAST_HORSE") && !self.hasResource("SHORT_HORSE"))) {
             return false;
         }

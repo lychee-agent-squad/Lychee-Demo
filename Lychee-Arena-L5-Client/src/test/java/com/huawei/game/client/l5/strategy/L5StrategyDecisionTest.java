@@ -134,6 +134,66 @@ class L5StrategyDecisionTest {
         assertThat(action.getTaskId()).isEqualTo("T_SAFE_CURRENT");
     }
 
+    @Test
+    void waitsAtGateWhenOpponentAlreadyOwnsVerifyProcess() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForLateSafeTaskClosure());
+        snapshot.updateInquire(inquireAtGateWhileOpponentIsVerifying());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("WAIT");
+    }
+
+    @Test
+    void doesNotDispatchSquadClearWhenOnlyOneSquadMemberIsAvailable() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForLateSafeTaskClosure());
+        snapshot.updateInquire(inquireWithOneSquadMemberAndRemoteObstacle());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getSupplementalActions())
+                .noneMatch(item -> "SQUAD_CLEAR".equals(item.getAction()));
+    }
+
+    @Test
+    void skipsLowOddsCurrentTaskRaceWhenFreshnessCannotPayTributeCard() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForLowOddsTaskRace());
+        snapshot.updateInquire(inquireAtLowOddsTaskRace());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isNotEqualTo("CLAIM_TASK");
+    }
+
+    @Test
+    void usesHeldHorseAfterTaskDiscountMilestoneInsteadOfSavingItForDistantHorseTask() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForDockHorseRoute());
+        snapshot.updateInquire(inquireWithHeldHorseAfterTaskMilestone());
+
+        ActionCommand action = new ResourcePlanner().planHeldResource(
+                snapshot, snapshot.getSelf(), L5StrategyConfig.defaults());
+
+        assertThat(action).isNotNull();
+        assertThat(action.getAction()).isEqualTo("USE_RESOURCE");
+        assertThat(action.getResourceType()).isEqualTo("FAST_HORSE");
+    }
+
+    @Test
+    void keepsClaimingSafeCurrentTaskUntilFullTaskScoreCap() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        snapshot.updateStart(startForLateSafeTaskClosure());
+        snapshot.updateInquire(inquireAtCurrentTaskBelowFullScoreCap());
+
+        ActionCommand action = new L5Strategy(L5StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("CLAIM_TASK");
+        assertThat(action.getTaskId()).isEqualTo("T_FINAL_STEP");
+    }
+
     private JSONObject startWithWeatherAndRoadChoices() {
         JSONObject start = new JSONObject(true);
         start.put("nodes", array(
@@ -523,6 +583,142 @@ class L5StrategyDecisionTest {
                 node("S15", "FINISH", null)));
         JSONObject task = task("T_SAFE_CURRENT", "S07", "ROAD");
         task.put("expireRound", 560);
+        inquire.put("tasks", array(task));
+        return inquire;
+    }
+
+    private JSONObject inquireAtGateWhileOpponentIsVerifying() {
+        JSONObject opponent = player(2002, "blue", "VERIFYING", "S14", 180);
+        JSONObject currentProcess = new JSONObject(true);
+        currentProcess.put("processType", "VERIFY_GATE");
+        currentProcess.put("targetNodeId", "S14");
+        opponent.put("currentProcess", currentProcess);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 465);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                player(1002, "green", "IDLE", "S14", 180),
+                opponent));
+        inquire.put("nodes", array(
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", new JSONArray());
+        return inquire;
+    }
+
+    private JSONObject inquireWithOneSquadMemberAndRemoteObstacle() {
+        JSONObject self = player(1002, "green", "IDLE", "S07", 30);
+        self.put("squadAvailable", 1);
+        JSONObject obstacle = node("S10", "MOUNTAIN_PASS", null);
+        obstacle.put("hasObstacle", true);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 120);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                self,
+                player(2002, "blue", "IDLE", "S03", 30)));
+        inquire.put("nodes", array(
+                node("S07", "STATION", null),
+                obstacle,
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", new JSONArray());
+        return inquire;
+    }
+
+    private JSONObject startForLowOddsTaskRace() {
+        JSONObject start = new JSONObject(true);
+        start.put("durationRound", 600);
+        start.put("nodes", array(
+                node("S11", "PASS", "PASS_TRANSFER"),
+                node("S12", "STATION", null),
+                node("S13", "STATION", "PALACE_TRANSFER"),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S11", "S12", "ROAD", 1),
+                edge("S12", "S13", "ROAD", 1),
+                edge("S13", "S14", "ROAD", 1),
+                edge("S14", "S15", "ROAD", 1)));
+        return start;
+    }
+
+    private JSONObject inquireAtLowOddsTaskRace() {
+        JSONObject self = player(1002, "green", "IDLE", "S11", 120);
+        self.put("freshness", 79.5D);
+        JSONObject resources = new JSONObject(true);
+        resources.put("OFFICIAL_PERMIT", 1);
+        self.put("resources", resources);
+        JSONObject opponent = player(2002, "blue", "IDLE", "S11", 120);
+
+        JSONObject task = task("T_RISKY", "S11", "MOUNTAIN");
+        task.put("score", 30);
+        task.put("expireRound", 520);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 358);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(self, opponent));
+        inquire.put("nodes", array(
+                node("S11", "PASS", "PASS_TRANSFER"),
+                node("S12", "STATION", null),
+                node("S13", "STATION", "PALACE_TRANSFER"),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", array(task));
+        return inquire;
+    }
+
+    private JSONObject inquireWithHeldHorseAfterTaskMilestone() {
+        JSONObject self = player(1002, "green", "IDLE", "S09", 90);
+        JSONObject resources = new JSONObject(true);
+        resources.put("FAST_HORSE", 1);
+        self.put("resources", resources);
+
+        JSONObject distantHorseTask = task("T_DISTANT_HORSE", "S04", "WATER");
+        distantHorseTask.put("taskTemplateId", "T06");
+        distantHorseTask.put("processType", "WIN_HORSE_WINDOW");
+        distantHorseTask.put("expireRound", 520);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 260);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                self,
+                player(2002, "blue", "IDLE", "S07", 90)));
+        inquire.put("nodes", array(
+                node("S04", "DOCK", "BOARD"),
+                node("S09", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", array(distantHorseTask));
+        return inquire;
+    }
+
+    private JSONObject inquireAtCurrentTaskBelowFullScoreCap() {
+        JSONObject task = task("T_FINAL_STEP", "S07", "ROAD");
+        task.put("score", 15);
+        task.put("processType", "STATION_PROCESS");
+        task.put("processRound", 4);
+        task.put("expireRound", 520);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 352);
+        inquire.put("phase", "NORMAL");
+        inquire.put("durationRound", 600);
+        inquire.put("players", array(
+                player(1002, "green", "IDLE", "S07", 170),
+                player(2002, "blue", "IDLE", "S03", 170)));
+        inquire.put("nodes", array(
+                node("S07", "STATION", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
         inquire.put("tasks", array(task));
         return inquire;
     }

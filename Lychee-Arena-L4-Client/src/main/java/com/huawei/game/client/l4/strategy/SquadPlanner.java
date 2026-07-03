@@ -12,6 +12,10 @@ import java.util.List;
 import java.util.Set;
 
 class SquadPlanner {
+    private static final int SQUAD_SCOUT_COST = 1;
+    private static final int SQUAD_CLEAR_COST = 2;
+    private static final int SQUAD_SUPPORT_COST = 2;
+
     private final Set<String> dispatchedTargets = new HashSet<>();
 
     ActionCommand plan(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
@@ -26,7 +30,7 @@ class SquadPlanner {
         if (scout != null) {
             return scout;
         }
-        if (self.getSquadAvailable() >= 2) {
+        if (self.getSquadAvailable() >= SQUAD_SUPPORT_COST) {
             ActionCommand weaken = weakenEnemyGuard(snapshot, self, config);
             if (weaken != null) {
                 return weaken;
@@ -49,7 +53,7 @@ class SquadPlanner {
     }
 
     private ActionCommand scoutUpcomingHorseTask(GameSnapshot snapshot, PlayerState self) {
-        if (self.getSquadAvailable() <= 0
+        if (self.getSquadAvailable() < SQUAD_SCOUT_COST
                 || snapshot.getRound() < 90
                 || snapshot.getRound() > 200) {
             return null;
@@ -105,10 +109,14 @@ class SquadPlanner {
     }
 
     private ActionCommand remoteClear(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
+        if (self.getSquadAvailable() < SQUAD_CLEAR_COST) {
+            return null;
+        }
         for (String target : config.squadClearTargets) {
             if (snapshot.isObstacle(target) && !target.equals(self.getCurrentNodeId())
                     && !dispatchedTargets.contains(target)
-                    && !wouldDestroyNearbyTask(snapshot, self, target, config)) {
+                    && !wouldDestroyNearbyTask(snapshot, self, target, config)
+                    && !shouldDelayClearForSquadSlot(snapshot, self, target)) {
                 dispatchedTargets.add(target);
                 return ActionCommand.squadClear(target);
             }
@@ -116,7 +124,8 @@ class SquadPlanner {
         for (String target : snapshot.getNodes().keySet()) {
             if (snapshot.isObstacle(target) && !target.equals(self.getCurrentNodeId())
                     && !dispatchedTargets.contains(target)
-                    && !wouldDestroyNearbyTask(snapshot, self, target, config)) {
+                    && !wouldDestroyNearbyTask(snapshot, self, target, config)
+                    && !shouldDelayClearForSquadSlot(snapshot, self, target)) {
                 dispatchedTargets.add(target);
                 return ActionCommand.squadClear(target);
             }
@@ -162,5 +171,48 @@ class SquadPlanner {
             }
         }
         return null;
+    }
+
+    private boolean shouldDelayClearForSquadSlot(GameSnapshot snapshot, PlayerState self, String target) {
+        PlayerState opponent = snapshot.getOpponent();
+        if (opponent == null
+                || opponent.isDelivered()
+                || opponent.isRetired()
+                || opponent.getSquadAvailable() < SQUAD_CLEAR_COST) {
+            return false;
+        }
+        return !isOwnSquadSlot(snapshot, self, opponent, "SQUAD_CLEAR:" + target);
+    }
+
+    private boolean isOwnSquadSlot(GameSnapshot snapshot, PlayerState self, PlayerState opponent, String objectKey) {
+        int ownSlot = retrySlot(snapshot, objectKey, self.getPlayerId());
+        if (opponent != null
+                && opponent.getPlayerId() != self.getPlayerId()
+                && ownSlot == retrySlot(snapshot, objectKey, opponent.getPlayerId())) {
+            int baseSlot = Math.floorMod(stableHash(snapshot.getMatchId() + ":" + objectKey), 3);
+            long ownRank = unsignedHash(snapshot.getMatchId() + ":" + objectKey + ":" + self.getPlayerId());
+            long opponentRank = unsignedHash(snapshot.getMatchId() + ":" + objectKey + ":" + opponent.getPlayerId());
+            ownSlot = Math.floorMod(baseSlot + (Long.compareUnsigned(ownRank, opponentRank) <= 0 ? 0 : 1), 3);
+        }
+        return Math.floorMod(snapshot.getRound(), 3) == ownSlot;
+    }
+
+    private int retrySlot(GameSnapshot snapshot, String objectKey, int playerId) {
+        return Math.floorMod(stableHash(snapshot.getMatchId() + ":" + objectKey + ":" + playerId), 3);
+    }
+
+    private long unsignedHash(String value) {
+        return Integer.toUnsignedLong(stableHash(value));
+    }
+
+    private int stableHash(String value) {
+        int hash = 17;
+        if (value == null) {
+            return hash;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            hash = 31 * hash + value.charAt(i);
+        }
+        return hash;
     }
 }

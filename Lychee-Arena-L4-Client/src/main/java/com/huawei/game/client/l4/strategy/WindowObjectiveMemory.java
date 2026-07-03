@@ -37,6 +37,10 @@ class WindowObjectiveMemory {
                 rememberResolvedResource(data);
                 continue;
             }
+            if ("RESOURCE_CONTEST_WIN".equals(eventType)) {
+                rememberResourceContestResult(data, snapshot);
+                continue;
+            }
             if ("ACTION_REJECTED".equals(eventType)) {
                 rememberRejectedObject(data);
                 continue;
@@ -92,6 +96,10 @@ class WindowObjectiveMemory {
         return false;
     }
 
+    boolean shouldAvoidSpeedResourceAtNode(String nodeId) {
+        return shouldAvoidResource(nodeId, "FAST_HORSE") || shouldAvoidResource(nodeId, "SHORT_HORSE");
+    }
+
     private void rememberContestObject(JSONObject data) {
         String contestId = data.getString("contestId");
         String key = objectKey(data);
@@ -106,6 +114,17 @@ class WindowObjectiveMemory {
             key = contestObjectKeys.get(data.getString("contestId"));
         }
         if (hasText(key) && key.startsWith("RESOURCE:")) {
+            resolvedResourceKeys.add(key);
+        }
+    }
+
+    private void rememberResourceContestResult(JSONObject data, GameSnapshot snapshot) {
+        if (data == null || snapshot == null || snapshot.getSelf() == null) {
+            return;
+        }
+        int winnerPlayerId = data.getIntValue("playerId");
+        String key = resourceKey(data.getString("targetNodeId"), data.getString("resourceType"));
+        if (winnerPlayerId > 0 && winnerPlayerId != snapshot.getSelf().getPlayerId() && hasText(key)) {
             resolvedResourceKeys.add(key);
         }
     }

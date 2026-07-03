@@ -427,7 +427,7 @@ class MainConvoyPlanner {
                                            WindowObjectiveMemory windowMemory) {
         JSONObject best = null;
         for (JSONObject task : snapshot.getTasks()) {
-            if (!isOpenCurrentTask(task, self, config, windowMemory)) {
+            if (!isOpenCurrentTask(snapshot, task, self, config, windowMemory)) {
                 continue;
             }
             if (best == null || task.getIntValue("score") > best.getIntValue("score")) {
@@ -437,8 +437,8 @@ class MainConvoyPlanner {
         return best;
     }
 
-    private boolean isOpenCurrentTask(JSONObject task, PlayerState self, L4StrategyConfig config,
-                                      WindowObjectiveMemory windowMemory) {
+    private boolean isOpenCurrentTask(GameSnapshot snapshot, JSONObject task, PlayerState self,
+                                      L4StrategyConfig config, WindowObjectiveMemory windowMemory) {
         if (task == null
                 || !self.getCurrentNodeId().equals(task.getString("nodeId"))
                 || (task.containsKey("active") && !task.getBooleanValue("active"))
@@ -456,6 +456,9 @@ class MainConvoyPlanner {
         }
         String processType = task.getString("processType");
         if ("RUSH_VERIFY_GATE".equals(processType) || "DELIVER_FRESHNESS_CHECK".equals(processType)) {
+            return false;
+        }
+        if (!taskPlanner.taskStartCostCanBePrepared(snapshot, task, self, windowMemory)) {
             return false;
         }
         return windowMemory == null || !windowMemory.shouldAvoidTask(task.getString("taskId"));
@@ -828,11 +831,80 @@ class MainConvoyPlanner {
     }
 
     private ActionCommand gateVerifyAction(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
+        if (shouldWaitForGateVerify(snapshot, self, config)) {
+            return ActionCommand.waitAction();
+        }
         ActionCommand verify = ActionCommand.verifyGate(config.gateNodeId);
         if (rushPlanner.shouldBindBreakOrder(snapshot, self, config, "VERIFY_GATE")) {
             verify.withRushTactic("BREAK_ORDER");
         }
         return verify;
+    }
+
+    private boolean shouldWaitForGateVerify(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
+        PlayerState opponent = snapshot.getOpponent();
+        if (opponent == null
+                || opponent.isVerified()
+                || opponent.isDelivered()
+                || opponent.isRetired()
+                || !config.gateNodeId.equals(opponent.getCurrentNodeId())) {
+            return false;
+        }
+        if (opponentOwnsGateVerifyProcess(opponent, config.gateNodeId)) {
+            return true;
+        }
+        String opponentState = opponent.getState();
+        if (opponentState == null
+                || "IDLE".equals(opponentState)
+                || "WAITING".equals(opponentState)
+                || "RESTING".equals(opponentState)) {
+            return !isOwnGateVerifySlot(snapshot, self, opponent, config.gateNodeId);
+        }
+        return false;
+    }
+
+    private boolean opponentOwnsGateVerifyProcess(PlayerState opponent, String gateNodeId) {
+        JSONObject process = opponent.getCurrentProcess();
+        if (process != null
+                && gateNodeId.equals(process.getString("targetNodeId"))
+                && "VERIFY_GATE".equalsIgnoreCase(process.getString("processType"))) {
+            return true;
+        }
+        return "VERIFYING".equals(opponent.getState()) || "PROCESSING".equals(opponent.getState());
+    }
+
+    private boolean isOwnGateVerifySlot(GameSnapshot snapshot, PlayerState self,
+                                        PlayerState opponent, String gateNodeId) {
+        String objectKey = "GATE:" + gateNodeId + ":VERIFY_GATE";
+        int ownSlot = retrySlot(snapshot, objectKey, self.getPlayerId());
+        if (opponent != null
+                && opponent.getPlayerId() != self.getPlayerId()
+                && ownSlot == retrySlot(snapshot, objectKey, opponent.getPlayerId())) {
+            int baseSlot = Math.floorMod(stableHash(snapshot.getMatchId() + ":" + objectKey), 3);
+            long ownRank = unsignedHash(snapshot.getMatchId() + ":" + objectKey + ":" + self.getPlayerId());
+            long opponentRank = unsignedHash(snapshot.getMatchId() + ":" + objectKey + ":" + opponent.getPlayerId());
+            ownSlot = Math.floorMod(baseSlot + (Long.compareUnsigned(ownRank, opponentRank) <= 0 ? 0 : 1), 3);
+        }
+        return Math.floorMod(snapshot.getRound(), 3) == ownSlot;
+    }
+
+    private int retrySlot(GameSnapshot snapshot, String objectKey, int playerId) {
+        return Math.floorMod(stableHash(snapshot.getMatchId() + ":" + objectKey + ":" + playerId), 3);
+    }
+
+    private long unsignedHash(String value) {
+        return Integer.toUnsignedLong(stableHash(value));
+    }
+
+    private int stableHash(String value) {
+        int hash = 17;
+        if (value == null) {
+            return hash;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            hash = 31 * hash + value.charAt(i);
+        }
+        return hash;
     }
 
     private boolean hasText(String value) {
