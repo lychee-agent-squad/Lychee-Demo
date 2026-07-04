@@ -17,7 +17,7 @@ public class L5StrategyConfig {
     public int latestTaskRound = 430;
     public int strongTaskScoreClosureThreshold = 90;
     public int strongTaskScoreClosureRound = 430;
-    public int preferredRouteTaskScoreThreshold = 150;
+    public int preferredRouteTaskScoreThreshold = 135;
     public int preferredRouteBucketBonus = 2400;
     public List<String> preferredTaskRouteBuckets = new ArrayList<>(Arrays.asList("WATER"));
     public double iceBoxFreshnessThreshold = 96.0D;
