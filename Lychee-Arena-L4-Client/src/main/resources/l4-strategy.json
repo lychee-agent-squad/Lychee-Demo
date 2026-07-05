@@ -27,6 +27,8 @@
   "heavyRainWaterRoutePenaltyPercent": 95,
   "mountainFogRoutePenaltyPercent": 25,
   "minTaskScoreBeforeResourceRace": 60,
+  "avoidMandatoryChokepointGuard": true,
+  "forcePassMandatoryChokepoint": true,
   "routeTypeCostPercent": {
     "ROAD": 138,
     "BRANCH": 155,

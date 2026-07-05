@@ -35,6 +35,8 @@ public class L4StrategyConfig {
     public int heavyRainWaterRoutePenaltyPercent = 95;
     public int mountainFogRoutePenaltyPercent = 25;
     public int minTaskScoreBeforeResourceRace = 60;
+    public boolean avoidMandatoryChokepointGuard = true;
+    public boolean forcePassMandatoryChokepoint = true;
     public Map<String, Integer> routeTypeCostPercent = defaultRouteTypeCostPercent();
     public Map<String, Integer> resourceValue = defaultResourceValue();
     public List<String> resourcePriority = new ArrayList<>(Arrays.asList(

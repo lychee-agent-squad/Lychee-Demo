@@ -136,6 +136,17 @@ public class LycheeNettyClient {
             } else if ("over".equals(frame.getName())) {
                 JSONObject over = frame.getDataObject();
                 LOGGER.info("Game over. winnerPlayerId={}, data={}", over.getIntValue("winnerPlayerId"), over.toJSONString());
+                if (options.isPostOverHeartbeatOnce()) {
+                    JSONObject heartbeat = new JSONObject(true);
+                    heartbeat.put("matchId", snapshot.getMatchId());
+                    heartbeat.put("playerId", options.getPlayerId());
+                    heartbeat.put("round", snapshot.getRound());
+                    heartbeat.put("actions", new com.alibaba.fastjson.JSONArray());
+                    LOGGER.info("Send L4 post-over heartbeat once, round={}", snapshot.getRound());
+                    ctx.writeAndFlush(Unpooled.wrappedBuffer(ArenaProtocol.frameBytes("action", heartbeat)))
+                            .addListener(ignored -> ctx.close());
+                    return;
+                }
                 ctx.close();
             } else if ("error".equals(frame.getName())) {
                 LOGGER.warn("Server returned error: {}", frame.getDataObject().toJSONString());

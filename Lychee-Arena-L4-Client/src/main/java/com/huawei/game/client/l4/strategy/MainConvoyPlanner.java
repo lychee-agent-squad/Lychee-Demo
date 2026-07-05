@@ -161,7 +161,7 @@ class MainConvoyPlanner {
 
         ActionCommand guard = snapshot.isRushPhase() && !snapshot.hasActiveEnemyGuard(nextHop)
                 ? null
-                : guardPlanner.plan(snapshot, self, config, nextHop);
+                : guardPlanner.plan(snapshot, self, config, nextHop, target);
         if (guard != null) {
             return guard;
         }
@@ -202,12 +202,30 @@ class MainConvoyPlanner {
     private ActionCommand continueMovingAction(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config) {
         String nextNodeId = self.getNextNodeId();
         if (snapshot.hasActiveEnemyGuard(nextNodeId)) {
+            String target = self.isVerified() ? config.terminalNodeId : config.gateNodeId;
+            String reroute = rerouteAroundGuardedNextHop(snapshot, self, config, nextNodeId, target);
+            if (reroute != null) {
+                return ActionCommand.move(reroute);
+            }
             return ActionCommand.forcedPass(nextNodeId);
         }
         if (snapshot.isObstacle(nextNodeId)) {
             return ActionCommand.clear(nextNodeId);
         }
         return ActionCommand.move(nextNodeId);
+    }
+
+    private String rerouteAroundGuardedNextHop(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                                               String guardedNextHop, String target) {
+        if (!hasText(guardedNextHop) || !hasText(target) || guardedNextHop.equals(target)) {
+            return null;
+        }
+        List<String> path = routeEvaluator.weightedPath(snapshot, self.getCurrentNodeId(), target, true, true, config);
+        if (path.size() <= 1) {
+            return null;
+        }
+        String reroute = path.get(1);
+        return guardedNextHop.equals(reroute) ? null : reroute;
     }
 
     private ActionCommand lateGameClosureAction(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
@@ -222,7 +240,7 @@ class MainConvoyPlanner {
         }
         ActionCommand guard = snapshot.isRushPhase() && !snapshot.hasActiveEnemyGuard(nextHop)
                 ? null
-                : guardPlanner.plan(snapshot, self, config, nextHop);
+                : guardPlanner.plan(snapshot, self, config, nextHop, target);
         if (guard != null) {
             return guard;
         }
@@ -249,7 +267,7 @@ class MainConvoyPlanner {
         if (nextHop == null) {
             return null;
         }
-        ActionCommand guard = guardPlanner.plan(snapshot, self, config, nextHop);
+        ActionCommand guard = guardPlanner.plan(snapshot, self, config, nextHop, target);
         if (guard != null) {
             return guard;
         }

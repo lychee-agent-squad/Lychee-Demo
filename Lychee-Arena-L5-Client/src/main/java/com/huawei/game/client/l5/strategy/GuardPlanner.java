@@ -6,14 +6,26 @@ import com.huawei.game.client.l5.model.ActionCommand;
 import com.huawei.game.client.l5.model.GameSnapshot;
 import com.huawei.game.client.l5.model.PlayerState;
 
+import java.util.List;
+
 class GuardPlanner {
     private final RushPlanner rushPlanner;
+    private final RouteEvaluator routeEvaluator = new RouteEvaluator();
 
     GuardPlanner(RushPlanner rushPlanner) {
         this.rushPlanner = rushPlanner;
     }
 
     ActionCommand plan(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config, String nextHop) {
+        return plan(snapshot, self, config, nextHop, null);
+    }
+
+    ActionCommand plan(GameSnapshot snapshot, PlayerState self, L5StrategyConfig config,
+                       String nextHop, String targetNodeId) {
+        ActionCommand reroute = rerouteAroundNonTargetGuard(snapshot, self, config, nextHop, targetNodeId);
+        if (reroute != null) {
+            return reroute;
+        }
         ActionCommand breakOrPass = breakEnemyGuardIfNeeded(snapshot, self, config, nextHop);
         if (breakOrPass != null) {
             return breakOrPass;
@@ -23,6 +35,24 @@ class GuardPlanner {
             return ActionCommand.setGuard(self.getCurrentNodeId(), extra);
         }
         return null;
+    }
+
+    private ActionCommand rerouteAroundNonTargetGuard(GameSnapshot snapshot, PlayerState self,
+                                                      L5StrategyConfig config,
+                                                      String nextHop, String targetNodeId) {
+        if (nextHop == null
+                || targetNodeId == null
+                || nextHop.equals(targetNodeId)
+                || !snapshot.hasActiveEnemyGuard(nextHop)
+                || shouldForcePassForUrgentTaskBehindGuard(snapshot, self, config, nextHop)) {
+            return null;
+        }
+        List<String> path = routeEvaluator.weightedPath(snapshot, self.getCurrentNodeId(),
+                targetNodeId, true, true, config);
+        if (path.size() <= 1 || nextHop.equals(path.get(1))) {
+            return null;
+        }
+        return ActionCommand.move(path.get(1));
     }
 
     private ActionCommand breakEnemyGuardIfNeeded(GameSnapshot snapshot, PlayerState self,

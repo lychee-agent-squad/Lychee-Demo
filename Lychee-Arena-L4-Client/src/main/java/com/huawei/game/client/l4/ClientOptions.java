@@ -8,6 +8,7 @@ public class ClientOptions {
     private String version = "L4";
     private int connectRetryAttempts = 30;
     private long connectRetryDelayMillis = 2000L;
+    private boolean postOverHeartbeatOnce = false;
 
     public static ClientOptions parse(String[] args) {
         ClientOptions options = new ClientOptions();
@@ -45,6 +46,8 @@ public class ClientOptions {
             connectRetryAttempts = Integer.parseInt(value);
         } else if ("connectRetryDelayMillis".equals(key) || "retryDelayMillis".equals(key)) {
             connectRetryDelayMillis = Long.parseLong(value);
+        } else if ("postOverHeartbeatOnce".equals(key) || "post-over-heartbeat-once".equals(key)) {
+            postOverHeartbeatOnce = Boolean.parseBoolean(value);
         }
     }
 
@@ -74,5 +77,9 @@ public class ClientOptions {
 
     public long getConnectRetryDelayMillis() {
         return connectRetryDelayMillis;
+    }
+
+    public boolean isPostOverHeartbeatOnce() {
+        return postOverHeartbeatOnce;
     }
 }

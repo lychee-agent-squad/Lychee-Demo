@@ -46,6 +46,15 @@ class LycheeNettyClientTest {
         }).doesNotThrowAnyException();
     }
 
+    @Test
+    void postOverHeartbeatFlagIsOptIn() {
+        org.assertj.core.api.Assertions.assertThat(ClientOptions.parse(new String[]{}).isPostOverHeartbeatOnce())
+                .isFalse();
+        org.assertj.core.api.Assertions.assertThat(ClientOptions.parse(
+                new String[]{"--post-over-heartbeat-once=true"}).isPostOverHeartbeatOnce())
+                .isTrue();
+    }
+
     private Object newClientHandler(ClientOptions options) throws Exception {
         Class<?> handlerClass = Class.forName("com.huawei.game.client.l4.LycheeNettyClient$ClientHandler");
         Constructor<?> constructor = handlerClass.getDeclaredConstructor(ClientOptions.class, com.huawei.game.client.l4.strategy.ClientStrategy.class);

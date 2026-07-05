@@ -6,15 +6,27 @@ import com.huawei.game.client.l4.model.ActionCommand;
 import com.huawei.game.client.l4.model.GameSnapshot;
 import com.huawei.game.client.l4.model.PlayerState;
 
+import java.util.List;
+
 class GuardPlanner {
     private final RushPlanner rushPlanner;
+    private final RouteEvaluator routeEvaluator = new RouteEvaluator();
 
     GuardPlanner(RushPlanner rushPlanner) {
         this.rushPlanner = rushPlanner;
     }
 
     ActionCommand plan(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config, String nextHop) {
-        ActionCommand breakOrPass = breakEnemyGuardIfNeeded(snapshot, self, config, nextHop);
+        return plan(snapshot, self, config, nextHop, null);
+    }
+
+    ActionCommand plan(GameSnapshot snapshot, PlayerState self, L4StrategyConfig config,
+                       String nextHop, String targetNodeId) {
+        ActionCommand reroute = rerouteAroundNonTargetGuard(snapshot, self, config, nextHop, targetNodeId);
+        if (reroute != null) {
+            return reroute;
+        }
+        ActionCommand breakOrPass = breakEnemyGuardIfNeeded(snapshot, self, config, nextHop, targetNodeId);
         if (breakOrPass != null) {
             return breakOrPass;
         }
@@ -25,8 +37,26 @@ class GuardPlanner {
         return null;
     }
 
+    private ActionCommand rerouteAroundNonTargetGuard(GameSnapshot snapshot, PlayerState self,
+                                                      L4StrategyConfig config,
+                                                      String nextHop, String targetNodeId) {
+        if (nextHop == null
+                || targetNodeId == null
+                || nextHop.equals(targetNodeId)
+                || !snapshot.hasActiveEnemyGuard(nextHop)
+                || shouldForcePassForUrgentTaskBehindGuard(snapshot, self, config, nextHop)) {
+            return null;
+        }
+        List<String> path = routeEvaluator.weightedPath(snapshot, self.getCurrentNodeId(),
+                targetNodeId, true, true, config);
+        if (path.size() <= 1 || nextHop.equals(path.get(1))) {
+            return null;
+        }
+        return ActionCommand.move(path.get(1));
+    }
+
     private ActionCommand breakEnemyGuardIfNeeded(GameSnapshot snapshot, PlayerState self,
-                                                  L4StrategyConfig config, String nextHop) {
+                                                  L4StrategyConfig config, String nextHop, String targetNodeId) {
         if (nextHop == null || !snapshot.hasActiveEnemyGuard(nextHop)) {
             return null;
         }
@@ -47,6 +77,11 @@ class GuardPlanner {
         }
         boolean bindBreakOrder = rushPlanner.shouldBindBreakOrder(snapshot, self, config, "BREAK_GUARD");
         int breakOrderBonus = bindBreakOrder ? 3 : 0;
+        if (config.forcePassMandatoryChokepoint
+                && isMandatoryDeliveryChokepoint(snapshot, nextHop, self.getCurrentNodeId(), deliveryTarget(self, config))
+                && attack + breakOrderBonus < defense) {
+            return ActionCommand.forcedPass(nextHop);
+        }
         if (attack + breakOrderBonus >= defense || attack > 0) {
             ActionCommand action = ActionCommand.breakGuard(nextHop, good, bad);
             if (bindBreakOrder && attack + breakOrderBonus >= defense) {
@@ -96,6 +131,9 @@ class GuardPlanner {
         if (snapshot.getRound() >= config.rushMinRound || self.getGoodFruit() < 2) {
             return false;
         }
+        if (config.avoidMandatoryChokepointGuard && wouldCreateMandatoryChokepointBlock(snapshot, self, config, nodeId)) {
+            return false;
+        }
         JSONObject guard = snapshot.guardAt(nodeId);
         if (guard != null && guard.getIntValue("defense") > 0) {
             return false;
@@ -107,5 +145,35 @@ class GuardPlanner {
         int selfDistance = snapshot.hopDistance(nodeId, config.gateNodeId);
         int opponentDistance = snapshot.hopDistance(opponent.getCurrentNodeId(), config.gateNodeId);
         return opponentDistance > selfDistance;
+    }
+
+    private boolean wouldCreateMandatoryChokepointBlock(GameSnapshot snapshot, PlayerState self,
+                                                        L4StrategyConfig config, String nodeId) {
+        PlayerState opponent = snapshot.getOpponent();
+        if (opponent == null || nodeId == null) {
+            return false;
+        }
+        String opponentTarget = deliveryTarget(opponent, config);
+        if (isMandatoryDeliveryChokepoint(snapshot, nodeId, opponent.getCurrentNodeId(), opponentTarget)) {
+            return true;
+        }
+        return isMandatoryDeliveryChokepoint(snapshot, nodeId, opponent.getNextNodeId(), opponentTarget);
+    }
+
+    // 如果绕开该节点后无法抵达交付目标，则把它视为强卡点，避免主动蹲守。
+    private boolean isMandatoryDeliveryChokepoint(GameSnapshot snapshot, String nodeId,
+                                                  String fromNodeId, String targetNodeId) {
+        if (nodeId == null || fromNodeId == null || targetNodeId == null
+                || nodeId.equals(fromNodeId) || nodeId.equals(targetNodeId)) {
+            return false;
+        }
+        if (snapshot.path(fromNodeId, targetNodeId, false, false).isEmpty()) {
+            return false;
+        }
+        return !snapshot.canReachAvoidingNode(fromNodeId, targetNodeId, nodeId, false, false);
+    }
+
+    private String deliveryTarget(PlayerState state, L4StrategyConfig config) {
+        return state != null && state.isVerified() ? config.terminalNodeId : config.gateNodeId;
     }
 }

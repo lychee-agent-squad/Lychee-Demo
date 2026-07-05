@@ -302,6 +302,52 @@ class L4StrategyDecisionTest {
     }
 
     @Test
+    void reroutesMovingConvoyWhenNextNodeBecomesGuardedAndBranchCanReachGate() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        JSONObject start = new JSONObject(true);
+        start.put("nodes", array(
+                node("S09", "STATION", null),
+                node("S10", "KEY_PASS", null),
+                node("S11", "BRANCH", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S09", "S10", "ROAD", 35),
+                edge("S10", "S14", "ROAD", 45),
+                edge("S09", "S11", "BRANCH", 45),
+                edge("S11", "S14", "BRANCH", 45),
+                edge("S14", "S15", "ROAD", 10)));
+        snapshot.updateStart(start);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 210);
+        inquire.put("phase", "NORMAL");
+        JSONObject self = player(1002, "red", "MOVING", "S09", 90);
+        self.put("nextNodeId", "S10");
+        inquire.put("players", array(
+                self,
+                player(2002, "blue", "IDLE", "S10", 60)));
+        JSONObject guarded = node("S10", "KEY_PASS", null);
+        JSONObject guard = new JSONObject(true);
+        guard.put("ownerTeamId", "blue");
+        guard.put("defense", 6);
+        guarded.put("guard", guard);
+        inquire.put("nodes", array(
+                node("S09", "STATION", null),
+                guarded,
+                node("S11", "BRANCH", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", new JSONArray());
+        snapshot.updateInquire(inquire);
+
+        ActionCommand action = new L4Strategy(L4StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S11");
+    }
+
+    @Test
     void processesDockBeforeUsingHorseEvenWhenFutureHorseTaskTemplateIsUnrefreshed() {
         GameSnapshot snapshot = new GameSnapshot(1002);
         JSONObject start = startForDockHorseRoute();
@@ -761,6 +807,81 @@ class L4StrategyDecisionTest {
         ActionCommand action = new L4Strategy(L4StrategyConfig.defaults()).decide(snapshot);
 
         assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S10");
+    }
+
+    @Test
+    void leavesMandatoryChokepointInsteadOfCampingWithGuard() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        JSONObject start = new JSONObject(true);
+        start.put("nodes", array(
+                node("S09", "STATION", null),
+                node("S10", "KEY_PASS", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S09", "S10", "ROAD", 40),
+                edge("S10", "S14", "ROAD", 45),
+                edge("S14", "S15", "ROAD", 10)));
+        snapshot.updateStart(start);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 180);
+        inquire.put("phase", "NORMAL");
+        inquire.put("players", array(
+                player(1002, "red", "IDLE", "S10", 90),
+                player(2002, "blue", "IDLE", "S09", 90)));
+        inquire.put("nodes", array(
+                node("S09", "STATION", null),
+                node("S10", "KEY_PASS", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", new JSONArray());
+        snapshot.updateInquire(inquire);
+
+        ActionCommand action = new L4Strategy(L4StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("MOVE");
+        assertThat(action.getTargetNodeId()).isEqualTo("S14");
+    }
+
+    @Test
+    void forcePassesMandatoryChokepointGuardInsteadOfPartialBreakingForever() {
+        GameSnapshot snapshot = new GameSnapshot(1002);
+        JSONObject start = new JSONObject(true);
+        start.put("nodes", array(
+                node("S09", "STATION", null),
+                node("S10", "KEY_PASS", null),
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        start.put("edges", array(
+                edge("S09", "S10", "ROAD", 40),
+                edge("S10", "S14", "ROAD", 45),
+                edge("S14", "S15", "ROAD", 10)));
+        snapshot.updateStart(start);
+
+        JSONObject inquire = new JSONObject(true);
+        inquire.put("round", 280);
+        inquire.put("phase", "NORMAL");
+        inquire.put("players", array(
+                player(1002, "red", "IDLE", "S09", 90),
+                player(2002, "blue", "IDLE", "S10", 90)));
+        JSONObject guarded = node("S10", "KEY_PASS", null);
+        JSONObject guard = new JSONObject(true);
+        guard.put("ownerTeamId", "blue");
+        guard.put("defense", 7);
+        guarded.put("guard", guard);
+        inquire.put("nodes", array(
+                node("S09", "STATION", null),
+                guarded,
+                node("S14", "GATE", "VERIFY"),
+                node("S15", "FINISH", null)));
+        inquire.put("tasks", new JSONArray());
+        snapshot.updateInquire(inquire);
+
+        ActionCommand action = new L4Strategy(L4StrategyConfig.defaults()).decide(snapshot);
+
+        assertThat(action.getAction()).isEqualTo("FORCED_PASS");
         assertThat(action.getTargetNodeId()).isEqualTo("S10");
     }
 

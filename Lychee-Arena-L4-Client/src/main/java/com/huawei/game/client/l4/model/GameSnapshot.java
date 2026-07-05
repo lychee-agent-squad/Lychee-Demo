@@ -236,6 +236,43 @@ public class GameSnapshot {
         return path.isEmpty() ? Integer.MAX_VALUE : Math.max(0, path.size() - 1);
     }
 
+    /**
+     * 判断在绕开指定节点后，是否仍能从起点到达目标点。
+     */
+    public boolean canReachAvoidingNode(String fromNodeId, String targetNodeId, String blockedNodeId,
+                                        boolean avoidObstacles, boolean avoidEnemyGuards) {
+        if (fromNodeId == null || targetNodeId == null || blockedNodeId == null
+                || fromNodeId.equals(blockedNodeId) || targetNodeId.equals(blockedNodeId)) {
+            return false;
+        }
+        Queue<String> queue = new ArrayDeque<>();
+        Set<String> visited = new HashSet<>();
+        queue.add(fromNodeId);
+        visited.add(fromNodeId);
+        while (!queue.isEmpty()) {
+            String current = queue.remove();
+            for (EdgeInfo edge : graph.getOrDefault(current, Collections.emptyList())) {
+                String next = edge.getToNodeId();
+                if (blockedNodeId.equals(next)) {
+                    continue;
+                }
+                if (avoidObstacles && !next.equals(targetNodeId) && hasObstacle(next)) {
+                    continue;
+                }
+                if (avoidEnemyGuards && !next.equals(targetNodeId) && hasEnemyGuard(next)) {
+                    continue;
+                }
+                if (next.equals(targetNodeId)) {
+                    return true;
+                }
+                if (visited.add(next)) {
+                    queue.add(next);
+                }
+            }
+        }
+        return false;
+    }
+
     private List<String> unwindPath(String start, String target, Map<String, String> previous) {
         List<String> path = new ArrayList<>();
         String cursor = target;
