@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 720" width="1320" height="720">
+<style>
+text { font-family: 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Microsoft YaHei', 'Microsoft JhengHei', 'SimHei', sans-serif; fill: #2B2F36; }
+.title { font-size: 28px; font-weight: 700; fill: #111111; }
+.subtitle { font-size: 13px; fill: #666666; }
+.section { font-size: 14px; font-weight: 700; fill: #111111; }
+.card-title { font-size: 17px; font-weight: 700; fill: #111111; }
+.card-sub { font-size: 12px; fill: #666666; }
+.small { font-size: 11px; fill: #666666; }
+.lane { font-size: 13px; font-weight: 700; fill: #111111; }
+</style>
+<defs>
+<marker id="arrow-red" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#CE0E2D"/></marker>
+<marker id="arrow-gray" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#667085"/></marker>
+<marker id="arrow-light" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#A7AFBC"/></marker>
+</defs>
+<rect width="1320" height="720" fill="#FFFFFF"/>
+<rect x="36" y="27" width="5" height="34" fill="#CE0E2D"/>
+<text x="56" y="50" class="title">启动与注册时序</text>
+<text x="56" y="74" class="subtitle">服务端拉起 start 脚本，Demo 加载策略后注册并进入对局。</text>
+<line x1="36" y1="96" x2="1284" y2="96" stroke="#ECEFF3" stroke-width="1"/>
+<text x="100" y="132" class="lane" text-anchor="middle">比赛服务端</text>
+<line x1="100" y1="150" x2="100" y2="626" stroke="#DDE2EA" stroke-width="1" stroke-dasharray="6 6"/>
+<text x="290" y="132" class="lane" text-anchor="middle">start 脚本</text>
+<line x1="290" y1="150" x2="290" y2="626" stroke="#DDE2EA" stroke-width="1" stroke-dasharray="6 6"/>
+<text x="480" y="132" class="lane" text-anchor="middle">Spring 应用</text>
+<line x1="480" y1="150" x2="480" y2="626" stroke="#DDE2EA" stroke-width="1" stroke-dasharray="6 6"/>
+<text x="670" y="132" class="lane" text-anchor="middle">配置加载器</text>
+<line x1="670" y1="150" x2="670" y2="626" stroke="#DDE2EA" stroke-width="1" stroke-dasharray="6 6"/>
+<text x="860" y="132" class="lane" text-anchor="middle">Netty 客户端</text>
+<line x1="860" y1="150" x2="860" y2="626" stroke="#DDE2EA" stroke-width="1" stroke-dasharray="6 6"/>
+<text x="1050" y="132" class="lane" text-anchor="middle">Agent</text>
+<line x1="1050" y1="150" x2="1050" y2="626" stroke="#DDE2EA" stroke-width="1" stroke-dasharray="6 6"/>
+<text x="1240" y="132" class="lane" text-anchor="middle">对战服务端</text>
+<line x1="1240" y1="150" x2="1240" y2="626" stroke="#DDE2EA" stroke-width="1" stroke-dasharray="6 6"/>
+<line x1="100" y1="182" x2="290" y2="182" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<rect x="58.5" y="159.0" width="273" height="20" rx="2" fill="#ffffff"/>
+<text x="195.0" y="173.0" class="small" text-anchor="middle">传入 playerId/host/port</text>
+<line x1="290" y1="226" x2="480" y2="226" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<rect x="326.5" y="203.0" width="117" height="20" rx="2" fill="#ffffff"/>
+<text x="385.0" y="217.0" class="small" text-anchor="middle">java -jar</text>
+<line x1="480" y1="270" x2="670" y2="270" stroke="#667085" stroke-width="2" marker-end="url(#arrow-gray)"/>
+<rect x="548.0" y="247.0" width="54" height="20" rx="2" fill="#ffffff"/>
+<text x="575.0" y="261.0" class="small" text-anchor="middle">解析参数</text>
+<line x1="670" y1="314" x2="670" y2="314" stroke="#667085" stroke-width="2" marker-end="url(#arrow-gray)"/>
+<rect x="546.5" y="291.0" width="247" height="20" rx="2" fill="#ffffff"/>
+<text x="670.0" y="305.0" class="small" text-anchor="middle">加载内置 JSON + overlay</text>
+<line x1="670" y1="358" x2="480" y2="358" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<rect x="542.5" y="335.0" width="65" height="20" rx="2" fill="#ffffff"/>
+<text x="575.0" y="349.0" class="small" text-anchor="middle">返回策略表</text>
+<line x1="480" y1="402" x2="1050" y2="402" stroke="#667085" stroke-width="2" marker-end="url(#arrow-gray)"/>
+<rect x="713.0" y="379.0" width="104" height="20" rx="2" fill="#ffffff"/>
+<text x="765.0" y="393.0" class="small" text-anchor="middle">构造 Agent</text>
+<line x1="480" y1="446" x2="860" y2="446" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<rect x="643.0" y="423.0" width="54" height="20" rx="2" fill="#ffffff"/>
+<text x="670.0" y="437.0" class="small" text-anchor="middle">启动连接</text>
+<line x1="860" y1="490" x2="1240" y2="490" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<rect x="972.0" y="467.0" width="156" height="20" rx="2" fill="#ffffff"/>
+<text x="1050.0" y="481.0" class="small" text-anchor="middle">registration</text>
+<line x1="1240" y1="534" x2="860" y2="534" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<rect x="1017.5" y="511.0" width="65" height="20" rx="2" fill="#ffffff"/>
+<text x="1050.0" y="525.0" class="small" text-anchor="middle">start</text>
+<line x1="860" y1="578" x2="1050" y2="578" stroke="#667085" stroke-width="2" marker-end="url(#arrow-gray)"/>
+<rect x="890.0" y="555.0" width="130" height="20" rx="2" fill="#ffffff"/>
+<text x="955.0" y="569.0" class="small" text-anchor="middle">onStart 建图</text>
+<line x1="860" y1="622" x2="1240" y2="622" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<rect x="1017.5" y="599.0" width="65" height="20" rx="2" fill="#ffffff"/>
+<text x="1050.0" y="613.0" class="small" text-anchor="middle">ready</text>
+<line x1="56" y1="670" x2="90" y2="670" stroke="#CE0E2D" stroke-width="2" marker-end="url(#arrow-red)"/>
+<text x="104" y="674" class="small">主调用</text>
+<line x1="56" y1="694" x2="90" y2="694" stroke="#667085" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-gray)"/>
+<text x="104" y="698" class="small">配置 / 回包</text>
+</svg>

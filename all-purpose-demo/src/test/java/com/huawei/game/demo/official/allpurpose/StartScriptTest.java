@@ -17,6 +17,14 @@ class StartScriptTest {
 
         String content = Files.readString(script);
         assertThat(content).contains("all-purpose-demo-java-client.jar");
+        assertThat(content).contains("DEFAULT_ALL_PURPOSE_PROFILE=\"winrate\"");
+        assertThat(content).contains("DEFAULT_ALL_PURPOSE_STRENGTH=\"\"");
+        assertThat(content).contains("DEFAULT_ALL_PURPOSE_CONFIG=\"\"");
+        assertThat(content).contains("ALL_PURPOSE_PROFILE=\"${ALL_PURPOSE_PROFILE:-${DEFAULT_ALL_PURPOSE_PROFILE}}\"");
+        assertThat(content).contains("export ALL_PURPOSE_PROFILE");
+        assertThat(content).contains("export ALL_PURPOSE_STRENGTH");
+        assertThat(content).contains("export ALL_PURPOSE_CONFIG");
+        assertThat(content).contains("l0/l1/l2/l3/l4/l5/l6");
         assertThat(content).contains("\"${PLAYER_ID}\"");
         assertThat(content).contains("\"${HOST}\"");
         assertThat(content).contains("\"${PORT}\"");
@@ -34,6 +42,13 @@ class StartScriptTest {
 
         String content = Files.readString(script);
         assertThat(content).contains("all-purpose-demo-java-client.jar");
+        assertThat(content).contains("set \"DEFAULT_ALL_PURPOSE_PROFILE=winrate\"");
+        assertThat(content).contains("set \"DEFAULT_ALL_PURPOSE_STRENGTH=\"");
+        assertThat(content).contains("set \"DEFAULT_ALL_PURPOSE_CONFIG=\"");
+        assertThat(content).contains("if \"%ALL_PURPOSE_PROFILE%\"==\"\" set \"ALL_PURPOSE_PROFILE=%DEFAULT_ALL_PURPOSE_PROFILE%\"");
+        assertThat(content).contains("if \"%ALL_PURPOSE_STRENGTH%\"==\"\" set \"ALL_PURPOSE_STRENGTH=%DEFAULT_ALL_PURPOSE_STRENGTH%\"");
+        assertThat(content).contains("if \"%ALL_PURPOSE_CONFIG%\"==\"\" set \"ALL_PURPOSE_CONFIG=%DEFAULT_ALL_PURPOSE_CONFIG%\"");
+        assertThat(content).contains("l0/l1/l2/l3/l4/l5/l6");
         assertThat(content).contains("\"%PLAYER_ID%\"");
         assertThat(content).contains("\"%HOST%\"");
         assertThat(content).contains("\"%PORT%\"");

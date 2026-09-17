@@ -111,6 +111,21 @@ public final class MapGraph {
         return nextHop(currentNodeId, targetNodeId, penalizedRouteTypes, true);
     }
 
+    public Optional<String> nextHopAvoiding(String currentNodeId, String targetNodeId,
+                                            Set<String> penalizedRouteTypes, Set<String> extraBlockedNodes) {
+        return nextHop(currentNodeId, targetNodeId, penalizedRouteTypes, false, extraBlockedNodes);
+    }
+
+    public List<String> neighbors(String nodeId) {
+        if (nodeId == null || nodeId.isBlank()) {
+            return List.of();
+        }
+        return adjacency.getOrDefault(nodeId, List.of()).stream()
+                .map(Edge::to)
+                .distinct()
+                .toList();
+    }
+
     public boolean isBlocked(String nodeId) {
         return nodeId != null && blockedNodes.contains(nodeId);
     }
@@ -125,6 +140,11 @@ public final class MapGraph {
 
     private Optional<String> nextHop(String currentNodeId, String targetNodeId, Set<String> penalizedRouteTypes,
                                      boolean allowBlocked) {
+        return nextHop(currentNodeId, targetNodeId, penalizedRouteTypes, allowBlocked, Set.of());
+    }
+
+    private Optional<String> nextHop(String currentNodeId, String targetNodeId, Set<String> penalizedRouteTypes,
+                                     boolean allowBlocked, Set<String> extraBlockedNodes) {
         if (currentNodeId == null || targetNodeId == null || currentNodeId.isBlank() || targetNodeId.isBlank()) {
             return Optional.empty();
         }
@@ -148,6 +168,9 @@ public final class MapGraph {
             }
             for (Edge edge : adjacency.getOrDefault(current.nodeId(), List.of())) {
                 String next = edge.to();
+                if (extraBlockedNodes != null && extraBlockedNodes.contains(next) && !next.equals(targetNodeId)) {
+                    continue;
+                }
                 if (blockedNodes.contains(next) && !next.equals(targetNodeId)) {
                     if (!allowBlocked) {
                         continue;

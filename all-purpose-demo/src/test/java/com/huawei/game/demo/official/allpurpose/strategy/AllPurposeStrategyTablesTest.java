@@ -416,7 +416,7 @@ class AllPurposeStrategyTablesTest {
         assertThat(tables.profileBehaviorEnabled("taskRacePressure", OpponentProfile.TASK_RACER)).isTrue();
         assertThat(tables.profileBehaviorEnabled("taskRacePressure", OpponentProfile.ADVANCED_FULL_RULES)).isTrue();
         assertThat(tables.profileBehaviorEnabled("taskRacePressure", OpponentProfile.CHAMPION)).isTrue();
-        assertThat(tables.profileBehaviorEnabled("taskRacePressure", OpponentProfile.WATER_TASK_RACER)).isFalse();
+        assertThat(tables.profileBehaviorEnabled("taskRacePressure", OpponentProfile.WATER_TASK_RACER)).isTrue();
         assertThat(tables.profileBehaviorEnabled("taskRacePressure", OpponentProfile.COMBAT_CONTROLLER)).isFalse();
         assertThat(tables.profileBehaviorEnabled("taskRacePressure", OpponentProfile.RESOURCE_ROUTE)).isFalse();
     }
@@ -427,9 +427,23 @@ class AllPurposeStrategyTablesTest {
 
         assertThat(tables.profileBehaviorEnabled("waterTempoProtection", OpponentProfile.CHAMPION)).isTrue();
         assertThat(tables.profileBehaviorEnabled("waterTempoProtection", OpponentProfile.ADVANCED_FULL_RULES)).isTrue();
-        assertThat(tables.profileBehaviorEnabled("waterTempoProtection", OpponentProfile.WATER_TASK_RACER)).isFalse();
+        assertThat(tables.profileBehaviorEnabled("waterTempoProtection", OpponentProfile.WATER_TASK_RACER)).isTrue();
         assertThat(tables.profileBehaviorEnabled("waterTempoProtection", OpponentProfile.TASK_RACER)).isFalse();
         assertThat(tables.profileBehaviorEnabled("waterTempoProtection", OpponentProfile.COMBAT_CONTROLLER)).isFalse();
+    }
+
+    @Test
+    void waterTaskRacerProfileKeepsWaterContestBiasesByDefault() {
+        AllPurposeStrategyTables tables = AllPurposeStrategyTables.loadProfilePreset("", "winrate");
+
+        assertThat(tables.profileBehaviorEnabled("avoidRemoteWaterTaskChain",
+                OpponentProfile.WATER_TASK_RACER)).isFalse();
+        assertThat(tables.profileBehaviorEnabled("penalizeWaterRoute",
+                OpponentProfile.WATER_TASK_RACER)).isFalse();
+        assertThat(tables.thresholdFor(OpponentProfile.WATER_TASK_RACER,
+                "waterTaskRouteBonus", 0)).isGreaterThanOrEqualTo(10);
+        assertThat(tables.thresholdFor(OpponentProfile.WATER_TASK_RACER,
+                "championWaterTaskChainDetourBudget", 0)).isGreaterThanOrEqualTo(45);
     }
 
     @Test
