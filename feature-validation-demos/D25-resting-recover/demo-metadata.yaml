@@ -1,0 +1,34 @@
+demoId: D25-resting-recover
+displayName: RESTING 冷却识别型
+persona: 休整期间只提交合法等待，休整结束后优先路线推进或低冲突资源
+
+focusRules:
+  - RESTING
+  - WAIT
+  - WINDOW_CONTEST_DRAW
+  - ROUTE_FALLBACK
+  - MOVE_PROGRESS
+
+artifactId: official-d25-resting-recover-java-client
+mainClass: com.huawei.game.demo.official.d25.D25ClientApplication
+runCommand: java -jar official-d25-resting-recover-java-client.jar --player-id=25
+
+defaultPlayerId: 25
+defaultPlayerName: demo-d25-resting-recover-java
+
+fallback:
+  cooldownAction: WAIT
+  afterCooldown: ROUTE_PROGRESS
+
+recommendedOpponents:
+  - D15-draw-denier
+  - D19-rush-finisher
+
+expectedEvents:
+  - RESTING
+  - WAIT
+  - MOVE_PROGRESS
+
+mustFinish: true
+knownLimitations:
+  - 不尝试利用休整结束首拍抢高冲突对象

@@ -1,0 +1,33 @@
+demoId: D26-minimum-progress
+displayName: 最低推进保底型
+persona: 连续 N tick 没有得分或移动后，强制切换为向终点推进
+
+focusRules:
+  - MOVE_PROGRESS
+  - CLAIM_RESOURCE
+  - ROUTE_FALLBACK
+  - MINIMUM_PROGRESS
+
+artifactId: official-d26-minimum-progress-java-client
+mainClass: com.huawei.game.demo.official.d26.D26ClientApplication
+runCommand: java -jar official-d26-minimum-progress-java-client.jar --player-id=26
+
+defaultPlayerId: 26
+defaultPlayerName: demo-d26-minimum-progress-java
+
+fallback:
+  noProgressTickThreshold: 3
+  afterFocusFailed: FORCE_ROUTE_PROGRESS
+
+recommendedOpponents:
+  - D15-draw-denier
+  - D13-squad-disruptor
+  - D10-guard-builder
+
+expectedEvents:
+  - MOVE_PROGRESS
+  - DELIVER_SUCCESS
+
+mustFinish: true
+knownLimitations:
+  - 无进度判定基于可见节点、下一跳、边上进度、任务分和总分

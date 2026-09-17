@@ -1,0 +1,34 @@
+demoId: D23-obstacle-counter
+displayName: 障碍反制型
+persona: 遇到障碍后按主车队清障、小队清障、强制通行、绕路或补资源顺序止损
+
+focusRules:
+  - CLEAR
+  - SQUAD_CLEAR
+  - FORCED_PASS
+  - RESOURCE_NOT_ENOUGH
+  - ROUTE_FALLBACK
+
+artifactId: official-d23-obstacle-counter-java-client
+mainClass: com.huawei.game.demo.official.d23.D23ClientApplication
+runCommand: java -jar official-d23-obstacle-counter-java-client.jar --player-id=23
+
+defaultPlayerId: 23
+defaultPlayerName: demo-d23-obstacle-counter-java
+
+fallback:
+  maxClearRetries: 1
+  afterFocusFailed: RESOURCE_OR_ROUTE_FALLBACK
+
+recommendedOpponents:
+  - D13-squad-disruptor
+  - D19-rush-finisher
+
+expectedEvents:
+  - CLEAR
+  - SQUAD_CLEAR
+  - MOVE_PROGRESS
+
+mustFinish: true
+knownLimitations:
+  - 只选择最近有价值资源，不做长期资源经济规划

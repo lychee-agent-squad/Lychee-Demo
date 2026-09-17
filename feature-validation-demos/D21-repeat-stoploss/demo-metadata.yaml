@@ -1,0 +1,34 @@
+demoId: D21-repeat-stoploss
+displayName: 重复争抢止损型
+persona: 连续争同一对象失败后主动拉黑对象，切换到任务、资源或主线推进
+
+focusRules:
+  - ACTION_REJECTED
+  - WINDOW_CONTEST_REPEAT_SUPPRESSED
+  - WINDOW_CONTEST_DRAW
+  - CLAIM_TASK
+  - WINDOW_CARD
+
+artifactId: official-d21-repeat-stoploss-java-client
+mainClass: com.huawei.game.demo.official.d21.D21ClientApplication
+runCommand: java -jar official-d21-repeat-stoploss-java-client.jar --player-id=21
+
+defaultPlayerId: 21
+defaultPlayerName: demo-d21-repeat-stoploss-java
+
+fallback:
+  maxNoProgressTicks: 3
+  afterFocusFailed: ROUTE_PROGRESS
+
+recommendedOpponents:
+  - D15-draw-denier
+  - D17-task-contender
+
+expectedEvents:
+  - ACTION_REJECTED
+  - WINDOW_CONTEST_REPEAT_SUPPRESSED
+  - MOVE_PROGRESS
+
+mustFinish: true
+knownLimitations:
+  - 只做最小对象级止损，不追求争抢收益最大化
